@@ -146,6 +146,29 @@ test("author presentation is a trusted-app-only route and forwards no invented a
   assert.equal(result.officialMaintained, false); assert.deepEqual(calls, [payload]);
 });
 
+test("catalog brand icon route is trusted-app-only and forwards id, selectionToken, and sourceId", async () => {
+  const ipcMain = createIpcMain();
+  const calls = [];
+  registerPluginBridge(ipcMain, {
+    manager: { initialize: async () => {} },
+    isTrustedSender: createTrustedPluginBridgeSender({ devServerUrl: "http://localhost:5173" }),
+    catalogService: {
+      brandIcon: async (id, selectionToken, sourceId) => {
+        calls.push({ id, selectionToken, sourceId });
+        return { light: "data:image/png;base64,YQ==", dark: "data:image/png;base64,Yg==" };
+      },
+    },
+  });
+  const payload = { id: "com.binaricat.netcatty-database", selectionToken: "a".repeat(64), sourceId: "official" };
+  for (const url of ["netcatty-plugin://plugin-runtime/index.html", "https://attacker.invalid/"]) {
+    await assert.rejects(ipcMain.handlers.get(CHANNELS.catalogBrandIcon)({ senderFrame: { url } }, payload), /Untrusted/);
+  }
+  assert.deepEqual(calls, []);
+  const result = await ipcMain.handlers.get(CHANNELS.catalogBrandIcon)({ senderFrame: { url: "app://netcatty/index.html" } }, payload);
+  assert.deepEqual(result, { light: "data:image/png;base64,YQ==", dark: "data:image/png;base64,Yg==" });
+  assert.deepEqual(calls, [payload]);
+});
+
 test("plugin Vault credential catalog updates only through the trusted host bridge", async () => {
   const ipcMain = createIpcMain();
   const updates = [];
@@ -1805,4 +1828,42 @@ test("GitHub management IPC rejects untrusted senders before initialization or r
     await assert.rejects(ipcMain.handlers.get(channel)({ sender: {} }, { repository: 'owner/repo', token: 'unknown' }), /Untrusted plugin management sender/);
   }
   assert.equal(initialized, 0);
+});
+
+test("plugin view badges IPC lists current badges passively, rejects untrusted senders, and broadcasts updates", async () => {
+  const { PluginViewBadgeService } = require("./viewBadgeService.cjs");
+  const ipcMain = createIpcMain();
+  const broadcasts = [];
+  const viewBadgeService = new PluginViewBadgeService();
+  registerPluginBridge(ipcMain, {
+    manager: { initialize: async () => {} },
+    isTrustedSender: (event) => event?.trusted === true,
+    viewBadgeService,
+    broadcast: (channel, payload) => broadcasts.push([channel, payload]),
+  });
+
+  const listHandler = ipcMain.handlers.get(CHANNELS.viewBadges);
+  assert.equal(typeof listHandler, "function");
+  await assert.rejects(listHandler({ trusted: false }), /Untrusted/);
+  assert.deepEqual(await listHandler({ trusted: true }), []);
+
+  viewBadgeService.setBadge(
+    { viewId: "com.example.monitor.workbench", count: 3, tone: "warning", tooltip: "3 alerts" },
+    {
+      pluginId: "com.example.monitor",
+      runtimeId: "rt-1",
+      manifest: {
+        id: "com.example.monitor",
+        contributes: {
+          views: [{ id: "com.example.monitor.workbench", title: "Monitor", location: "vault-page" }],
+        },
+      },
+    },
+  );
+  assert.equal(broadcasts.length, 1);
+  assert.equal(broadcasts[0][0], CHANNELS.viewBadgesChanged);
+  assert.equal(broadcasts[0][1].length, 1);
+  assert.equal(broadcasts[0][1][0].count, 3);
+  assert.equal((await listHandler({ trusted: true }))[0].tone, "warning");
+  viewBadgeService.shutdown();
 });

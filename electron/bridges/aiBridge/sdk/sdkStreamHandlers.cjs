@@ -21,6 +21,8 @@ const buildInjectedMcpServers = (...args) => require("./injectMcp.cjs").buildInj
 const buildNetcattySkillsOpenCodePathAllowlist = (...args) =>
   require("./netcattySkillsOpenCodePermissions.cjs").buildNetcattySkillsOpenCodePathAllowlist(...args);
 const probeCodexAppServer = (...args) => require("../codexAppServer/probe.cjs").probeCodexAppServer(...args);
+const getCodexAppServerRuntimeClass = () => require("../codexAppServer/runtime.cjs").CodexAppServerRuntime;
+const getOpenCodeServerStartTimeoutMs = () => require("./opencodeDriver.cjs").OPENCODE_SERVER_START_TIMEOUT_MS;
 const getCodebuddyDriver = () => require("./codebuddyDriver.cjs");
 const getCodebuddySessionManager = () => require("./codebuddySessionManager.cjs").codebuddySessionManager;
 function getCodebuddySessionManagerIfLoaded() {
@@ -758,7 +760,7 @@ function registerSdkStreamHandlers(ctx) {
     let _codexAppServerRuntime = null;
     const getCodexAppServerRuntime = () => {
       if (!_codexAppServerRuntime) {
-        const { CodexAppServerRuntime } = require("../codexAppServer/runtime.cjs");
+        const CodexAppServerRuntime = getCodexAppServerRuntimeClass();
         _codexAppServerRuntime = new CodexAppServerRuntime({
           appVersion: electronModule?.app?.getVersion?.() || "0.0.0",
           transformUserInputAnswers(answers, context) {
@@ -1570,7 +1572,7 @@ function registerSdkStreamHandlers(ctx) {
             // win over both the shared default and OpenCode's budget.
             const catalogBudgetMs = MODEL_LIST_TIMEOUT_OVERRIDES_MS[backendKey]
               ?? (backendKey === "opencode"
-                ? require("./opencodeDriver.cjs").OPENCODE_SERVER_START_TIMEOUT_MS + MODEL_LIST_TIMEOUT_MS
+                ? getOpenCodeServerStartTimeoutMs() + MODEL_LIST_TIMEOUT_MS
                 : MODEL_LIST_TIMEOUT_MS);
             const raw = await withTimeout(
               fetchSdkModelCatalog({

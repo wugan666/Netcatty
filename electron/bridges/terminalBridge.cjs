@@ -99,6 +99,7 @@ const tempDirBridge = require("./tempDirBridge.cjs");
 const { preparePowerShellDirectoryIntegration } = require('./powerShellDirectoryIntegration.cjs');
 const { prepareCmdDirectoryIntegration } = require('./cmdDirectoryIntegration.cjs');
 const { prepareGitBashDirectoryIntegration } = require('./gitBashDirectoryIntegration.cjs');
+const { prepareWslDirectoryIntegration } = require('./wslDirectoryIntegration.cjs');
 const { createTelnetAutoLogin, isAutoLoginWakeInput } = require("./telnetAutoLogin.cjs");
 const telnetProtocol = require("./telnetProtocol.cjs");
 const { createPtyOutputBuffer } = require("./ptyOutputBuffer.cjs");
@@ -1164,6 +1165,8 @@ async function startLocalSession(event, payload) {
   
   const directoryIntegration = preparePowerShellDirectoryIntegration(shell, shellArgs)
     ?? prepareCmdDirectoryIntegration(shell, shellArgs, env)
+    ?? (isWslExecutable(shell) ? prepareWslDirectoryIntegration(shell, shellArgs, env,
+      discoverShells().find(item => item.id.startsWith('wsl-') && item.args?.[1] === shellArgs[1])) : null)
     ?? (process.platform === 'win32' && path.win32.basename(shell).toLowerCase() === 'bash.exe'
       ? prepareGitBashDirectoryIntegration(shell, shellArgs, env, discoverShells().find(item => item.id === 'git-bash')?.command) : null);
   let proc;
@@ -1182,7 +1185,7 @@ async function startLocalSession(event, payload) {
     directoryIntegration?.cleanup?.();
     throw error;
   }
-  directoryIntegration?.reader.setProcessId(proc.pid);
+  directoryIntegration?.reader.setProcessId?.(proc.pid);
   if (directoryIntegration) {
     // All writers (interactive input, snippets and AI exec) share this PTY.
     // Invalidate at the transport boundary, including direct proc/pty writes.
@@ -2660,6 +2663,18 @@ function registerWorkerSend(ipcMain, terminalWorkerManager, channel) {
   });
 }
 
+const WSL_DIRECTORY_CHANNEL = "netcatty:local:wslDirectory";
+const wslDirectoryUnavailable = Object.freeze({ success: false, error: "unavailable" });
+
+async function readWslSessionDirectory(event, { sessionId, operation, path } = {}, workerRuntime = false) {
+  const session = sessions.get(sessionId);
+  const canRead = () => session && !session.closed && sessions.get(sessionId) === session
+    && (workerRuntime || session.webContentsId === event.sender.id);
+  if (!canRead() || !session.directoryIntegration?.readPath) return wslDirectoryUnavailable;
+  const result = await session.directoryIntegration.readPath(operation, path);
+  return canRead() ? result : wslDirectoryUnavailable;
+}
+
 function registerHandlers(ipcMain, options = {}) {
   const terminalWorkerManager = options.terminalWorkerManager || null;
   // Attach/observe popups rebind display routing in the main process even when
@@ -2813,6 +2828,14 @@ function registerHandlers(ipcMain, options = {}) {
     terminalWorkerManager.onSessionClosed?.(({ sessionId }) => {
       terminalFlowPauseArbiter.clearSession(sessionId);
     });
+    // Output routing lives in main. Only the current routed window can read WSL paths.
+    ipcMain.handle(WSL_DIRECTORY_CHANNEL, async (event, { sessionId, operation, path } = {}) => {
+      const webContentsId = event.sender.id;
+      const ownsOutput = () => terminalWorkerManager.getSessionOwnerWebContentsId(sessionId) === webContentsId;
+      if (!ownsOutput()) return wslDirectoryUnavailable;
+      const result = await terminalWorkerManager.request(WSL_DIRECTORY_CHANNEL, { sessionId, operation, path }, { webContentsId });
+      return ownsOutput() ? result : wslDirectoryUnavailable;
+    });
     [
       "netcatty:local:start",
       "netcatty:telnet:start",
@@ -2893,6 +2916,9 @@ function registerHandlers(ipcMain, options = {}) {
     ? sessionLogStreamManager.withSessionLogRestart
     : (handler) => handler;
   ipcMain.handle("netcatty:local:start", wrapSessionStart(startLocalSession));
+  // The worker endpoint is reachable only through main's authorized proxy.
+  ipcMain.handle(WSL_DIRECTORY_CHANNEL, (event, payload) =>
+    readWslSessionDirectory(event, payload, options.workerRuntime === true));
   ipcMain.handle("netcatty:telnet:start", wrapSessionStart(startTelnetSession));
   ipcMain.handle("netcatty:mosh:start", wrapSessionStart(startMoshSession));
   ipcMain.handle("netcatty:et:start", wrapSessionStart(startEtSession));

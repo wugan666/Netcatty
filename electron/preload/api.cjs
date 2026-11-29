@@ -27,6 +27,7 @@ function createPreloadApi(ctx) {
   const closedTerminalDataSessions = ctx.closedTerminalDataSessions || null;
   const globalSftpTransferListeners = ctx.globalSftpTransferListeners || new Set();
   const pluginContributionsChangedListeners = ctx.pluginContributionsChangedListeners || new Set();
+  const pluginViewBadgesChangedListeners = ctx.pluginViewBadgesChangedListeners || new Set();
   const uploadStageControllers = new Map();
   const hostBrowserPanelListeners = new Set();
   const pendingHostBrowserPanels = [];
@@ -129,6 +130,7 @@ function createPreloadApi(ctx) {
   },
   getPluginCatalogReadme: (id, selectionToken, sourceId) => ipcRenderer.invoke("netcatty:plugins:catalog-readme", { id, selectionToken, sourceId }),
   getPluginCatalogReadmeImages: (id, selectionToken, sourceId) => ipcRenderer.invoke("netcatty:plugins:catalog-readme-images", { id, selectionToken, sourceId }),
+  getPluginCatalogBrandIcon: (id, selectionToken, sourceId) => ipcRenderer.invoke("netcatty:plugins:catalog-brand-icon", { id, selectionToken, sourceId }),
   installCatalogPlugin: (id, selectionToken, sourceId, acceptedSourceId) => ipcRenderer.invoke("netcatty:plugins:catalog-install", { id, selectionToken, sourceId, acceptedSourceId }),
   setPluginAIHostReady: (ready) => ipcRenderer.invoke("netcatty:plugins:ai-host-ready", ready),
   setPluginAgentHostReady: (ready) => ipcRenderer.invoke("netcatty:plugins:agent-host-ready", ready),
@@ -151,6 +153,13 @@ function createPreloadApi(ctx) {
     const listener = (_event, payload) => callback(payload);
     ipcRenderer.on("netcatty:plugins:host-interaction", listener);
     return () => ipcRenderer.removeListener("netcatty:plugins:host-interaction", listener);
+  },
+  setPluginVaultDataReady: (ready) => ipcRenderer.invoke("netcatty:plugins:vault-data-ready", { ready }),
+  respondPluginVaultData: (response) => ipcRenderer.invoke("netcatty:plugins:vault-data-response", response),
+  onPluginVaultDataRequest: (callback) => {
+    const listener = (_event, payload) => callback(payload);
+    ipcRenderer.on("netcatty:plugins:vault-data-request", listener);
+    return () => ipcRenderer.removeListener("netcatty:plugins:vault-data-request", listener);
   },
   listPlugins: () => ipcRenderer.invoke("netcatty:plugins:list"),
   setPluginPermissionMode: (pluginId, permission, mode, policyRevision) => ipcRenderer.invoke("netcatty:plugins:set-permission-mode", { pluginId, permission, mode, policyRevision }),
@@ -354,6 +363,7 @@ function createPreloadApi(ctx) {
   },
   getPluginViewResource: (payload) => ipcRenderer.invoke("netcatty:plugins:host-ui-resource", payload),
   openHostDrawnPluginView: (payload) => ipcRenderer.invoke("netcatty:plugins:host-ui-open", payload),
+  prewarmHostDrawnPluginView: (viewId) => ipcRenderer.invoke("netcatty:plugins:host-ui-prewarm", { viewId }),
   closeHostDrawnPluginView: (instanceId) => ipcRenderer.invoke("netcatty:plugins:host-ui-close", { instanceId }),
   sendHostDrawnPluginViewEvent: (instanceId, event) => ipcRenderer.invoke("netcatty:plugins:host-ui-event", { instanceId, event }),
   onHostDrawnPluginViewUpdate: (callback) => {
@@ -365,6 +375,23 @@ function createPreloadApi(ctx) {
     pluginContributionsChangedListeners.add(callback);
     return () => pluginContributionsChangedListeners.delete(callback);
   },
+  listPluginViewBadges: () => ipcRenderer.invoke("netcatty:plugins:view-badges"),
+  onPluginViewBadgesChanged: (callback) => {
+    pluginViewBadgesChangedListeners.add(callback);
+    return () => pluginViewBadgesChangedListeners.delete(callback);
+  },
+  getPluginAiSidebarState: () => ipcRenderer.invoke("netcatty:plugins:ai-sidebar-state"),
+  onPluginAiSidebarStateChanged: (callback) => {
+    const listener = (_event, payload) => callback(payload);
+    ipcRenderer.on("netcatty:plugins:ai-sidebar-state-changed", listener);
+    return () => ipcRenderer.removeListener("netcatty:plugins:ai-sidebar-state-changed", listener);
+  },
+  onPluginAiSidebarCommand: (callback) => {
+    const listener = (_event, payload) => callback(payload);
+    ipcRenderer.on("netcatty:plugins:ai-sidebar-command", listener);
+    return () => ipcRenderer.removeListener("netcatty:plugins:ai-sidebar-command", listener);
+  },
+  invokePluginAiTool: (payload) => ipcRenderer.invoke("netcatty:plugins:ai-sidebar-invoke-tool", payload),
   onPluginViewClosed: (callback) => {
     const listener = (_event, payload) => callback(payload);
     ipcRenderer.on("netcatty:plugins:view-closed", listener);
@@ -502,6 +529,8 @@ function createPreloadApi(ctx) {
       timeoutMs: options?.timeoutMs,
     });
   },
+  readWslSessionDirectory: (sessionId, operation, path) =>
+    ipcRenderer.invoke('netcatty:local:wslDirectory', { sessionId, operation, path }),
   getSessionRemoteInfo: async (sessionId) => {
     return ipcRenderer.invoke("netcatty:ssh:remoteInfo", { sessionId });
   },
@@ -2515,6 +2544,10 @@ function createPreloadApi(ctx) {
     abort: (options) => ipcRenderer.invoke("netcatty:remote-desktop-recording:abort", options),
     getPlaybackUrl: (options) =>
       ipcRenderer.invoke("netcatty:remote-desktop-recording:get-playback-url", options),
+    saveThumbnail: (options) =>
+      ipcRenderer.invoke("netcatty:remote-desktop-recording:save-thumbnail", options),
+    getThumbnailUrl: (options) =>
+      ipcRenderer.invoke("netcatty:remote-desktop-recording:get-thumbnail-url", options),
     export: (options) => ipcRenderer.invoke("netcatty:remote-desktop-recording:export", options),
     delete: (options) => ipcRenderer.invoke("netcatty:remote-desktop-recording:delete", options),
     deleteMany: (options) =>
