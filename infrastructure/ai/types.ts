@@ -263,6 +263,12 @@ export interface AISession {
    * rebound or its target becomes live again.
    */
   scopeDangling?: boolean;
+  /**
+   * Title of the workspace this chat was bound to at bind time. Used only as a
+   * display fallback when the workspace is gone/dangling; the live workspace
+   * title always wins while it exists. Deliberately local-only (never synced).
+   */
+  workspaceNameSnapshot?: string;
   messages: ChatMessage[];
   contextCompaction?: AISessionContextCompaction;
   externalSessionId?: string;
@@ -383,8 +389,8 @@ export interface DiscoveredAgent {
   /** @deprecated Legacy discovery field from the pre-SDK migration. */
   acpCommand?: string;
   acpArgs?: string[];
-  /** SDK backend key (claude|codex|copilot|cursor|codebuddy|opencode|grok|mimo) — the routing value. */
-  sdkBackend?: 'claude' | 'codex' | 'copilot' | 'cursor' | 'codebuddy' | 'opencode' | 'grok' | 'mimo';
+  /** SDK backend key (claude|codex|copilot|agy|cursor|codebuddy|opencode|grok|mimo) — the routing value. */
+  sdkBackend?: 'claude' | 'codex' | 'copilot' | 'agy' | 'cursor' | 'codebuddy' | 'opencode' | 'grok' | 'mimo';
   /** Absolute resolved CLI path (preferred over `path`). */
   binPath?: string;
   installed?: boolean;
@@ -393,7 +399,7 @@ export interface DiscoveredAgent {
 }
 
 // Web Search types
-export type WebSearchProviderId = 'tavily' | 'exa' | 'bocha' | 'zhipu' | 'searxng';
+export type WebSearchProviderId = 'tavily' | 'exa' | 'bocha' | 'deepseek' | 'zhipu' | 'searxng';
 
 export interface WebSearchConfig {
   providerId: WebSearchProviderId;
@@ -407,6 +413,7 @@ export const WEB_SEARCH_PROVIDER_PRESETS: Record<WebSearchProviderId, { name: st
   tavily: { name: 'Tavily', defaultApiHost: 'https://api.tavily.com', requiresApiKey: true },
   exa: { name: 'Exa', defaultApiHost: 'https://api.exa.ai', requiresApiKey: true },
   bocha: { name: 'Bocha', defaultApiHost: 'https://api.bochaai.com', requiresApiKey: true },
+  deepseek: { name: 'DeepSeek', defaultApiHost: 'https://api.deepseek.com', requiresApiKey: true },
   zhipu: { name: 'Zhipu', defaultApiHost: 'https://open.bigmodel.cn/api/paas/v4', requiresApiKey: true },
   searxng: { name: 'SearXNG', defaultApiHost: '', requiresApiKey: false },
 };
@@ -1043,6 +1050,14 @@ export const GROK_MODEL_PRESETS: AgentModelPreset[] = [
   },
 ];
 
+export const AGY_MODEL_PRESETS: AgentModelPreset[] = [
+  { id: 'gemini-4-neon-high', name: 'Gemini 4 Neon (High)' },
+  { id: 'gemini-4-neon-medium', name: 'Gemini 4 Neon (Medium)' },
+  { id: 'gemini-4-carbon-high', name: 'Gemini 4 Carbon (High)' },
+  { id: 'claude-opus-5-5-high', name: 'Claude Opus 5.5 (High)' },
+  { id: 'claude-sonnet-5-5-high', name: 'Claude Sonnet 5.5 (High)' },
+];
+
 export function getAgentModelPresets(
   agentCommand?: string,
   sdkBackend?: string,
@@ -1052,6 +1067,7 @@ export function getAgentModelPresets(
   const backend = String(sdkBackend || '').trim().toLowerCase();
   if (backend === 'claude') return CLAUDE_MODEL_PRESETS;
   if (backend === 'codex') return CODEX_MODEL_PRESETS;
+  if (backend === 'agy') return AGY_MODEL_PRESETS;
   if (backend === 'cursor') return CURSOR_MODEL_PRESETS;
   if (backend === 'codebuddy') return CODEBUDDY_MODEL_PRESETS;
   if (backend === 'opencode') return OPENCODE_MODEL_PRESETS;
@@ -1067,6 +1083,7 @@ export function getAgentModelPresets(
   const basename = agentCommand.split(/[\\/]/).pop()?.toLowerCase() ?? '';
   if (basename.startsWith('claude')) return CLAUDE_MODEL_PRESETS;
   if (basename.startsWith('codex')) return CODEX_MODEL_PRESETS;
+  if (basename === 'agy' || basename.startsWith('agy.')) return AGY_MODEL_PRESETS;
   // Cursor CLI login resolves to `cursor-agent` on PATH.
   if (
     basename.startsWith('cursor')

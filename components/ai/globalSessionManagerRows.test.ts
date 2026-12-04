@@ -96,6 +96,39 @@ test("global rows cover every scope: live terminal, other terminal, workspace, c
   assert.equal(byId.get("s-global")!.scopeLabel, t("ai.chat.chatsScopeGlobal"));
 });
 
+test("workspace name snapshot is the fallback for a dangling workspace, but live title wins", () => {
+  const input = {
+    ...baseInput(),
+    hosts: [{ id: "h-old", label: "old-host", hostname: "10.0.0.5" }],
+  };
+  input.sessions = [
+    // Workspace gone: the captured name wins over the host fallback.
+    baseSession({
+      id: "s-snap",
+      scope: { type: "workspace", targetId: "w-gone", hostIds: ["h-old"] },
+      workspaceNameSnapshot: "Prod (old)",
+    }),
+    // Workspace still live: the live title wins even if a stale snapshot exists.
+    baseSession({
+      id: "s-live",
+      scope: { type: "workspace", targetId: "w-1" },
+      workspaceNameSnapshot: "Stale name",
+    }),
+    // Dangling flag with a live workspace present still falls back to the snapshot.
+    baseSession({
+      id: "s-flagged",
+      scope: { type: "workspace", targetId: "w-1" },
+      scopeDangling: true,
+      workspaceNameSnapshot: "Prod (archived)",
+    }),
+  ];
+  const byId = new Map(buildGlobalManagerRows(input).map((row) => [row.session.id, row]));
+  assert.equal(byId.get("s-snap")!.scopeLabel, "Prod (old)");
+  assert.equal(byId.get("s-snap")!.scopeState, "dangling");
+  assert.equal(byId.get("s-live")!.scopeLabel, "Prod");
+  assert.equal(byId.get("s-flagged")!.scopeLabel, "Prod (archived)");
+});
+
 test("active marker distinguishes current panel active chat vs active elsewhere", () => {
   const input = baseInput();
   input.sessions = [
@@ -164,6 +197,30 @@ test("workspace member and hidden terminal active pointers are not treated as ju
   assert.equal(byId.get("s-hidden-active")!.isActiveElsewhere, false);
   assert.equal(byId.get("s-hidden-active")!.activeElsewhereTarget, null);
   assert.equal(byId.get("s-hidden-active")!.scopeState, "idle");
+});
+
+test("renaming an older chat (bumping updatedAt) keeps its lastMessageAt and sort order", () => {
+  const input = baseInput();
+  input.sessions = [
+    baseSession({
+      id: "older-renamed",
+      title: "AI Renamed Older Chat",
+      createdAt: 1_000,
+      updatedAt: 999_999,
+      messages: [{ id: "m1", role: "user", timestamp: 2_000, content: "old question" }],
+    }),
+    baseSession({
+      id: "newer-chat",
+      title: "Newer Chat",
+      createdAt: 5_000,
+      updatedAt: 6_000,
+      messages: [{ id: "m2", role: "user", timestamp: 6_000, content: "recent question" }],
+    }),
+  ] as AISession[];
+  const rows = buildGlobalManagerRows(input);
+  assert.deepEqual(rows.map((row) => row.session.id), ["newer-chat", "older-renamed"]);
+  assert.equal(rows[0].lastMessageAt, 6_000);
+  assert.equal(rows[1].lastMessageAt, 2_000);
 });
 
 test("rows sort by updatedAt descending and carry agent labels + counts", () => {

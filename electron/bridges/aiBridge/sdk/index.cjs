@@ -19,6 +19,7 @@ const getOpencode = () => require("./opencodeDriver.cjs");
 const getGrok = () => require("./grokDriver.cjs");
 const getGrokAcp = () => require("./grokAcpDriver.cjs");
 const getMimo = () => require("./mimoDriver.cjs");
+const getAgyAcp = () => require("./agyAcpDriver.cjs");
 const getCodebuddySessionManager = () => require("./codebuddySessionManager.cjs").codebuddySessionManager;
 
 function hasCodebuddyQueryOnlyOptions(options) {
@@ -348,6 +349,7 @@ const DRIVER_REGISTRY = {
         || "acp",
       ).toLowerCase();
       if (runtime === "streaming-json" || runtime === "cli" || runtime === "headless") {
+        if (ctx.chooseGrokMode) throw new Error("Grok session modes require the ACP runtime.");
         // Headless cannot know if -r restored history before the prompt is sent.
         // Prefer native -r without seed (common success path). Stale-id fallback
         // is handled on ACP (default runtime) via historySeed + session/new.
@@ -367,6 +369,7 @@ const DRIVER_REGISTRY = {
         });
       }
       return getGrokAcp().runGrokAcpTurn({
+        chooseGrokMode: ctx.chooseGrokMode,
         prompt: ctx.prompt,
         assertSessionValid: ctx.assertSessionValid,
         systemPrompt: ctx.systemPrompt,
@@ -378,7 +381,10 @@ const DRIVER_REGISTRY = {
         toolIntegrationMode: ctx.toolIntegrationMode,
         resumeSessionId: ctx.resumeSessionId,
         historySeed: ctx.historySeed,
+        requestUserForm: ctx.requestUserForm,
         injectedMcpServers: ctx.injectedMcpServers,
+        chatSessionId: ctx.chatSessionId,
+        requestApprovalFromRenderer: ctx.delegatedAgent ? undefined : ctx.requestApprovalFromRenderer,
         emitter: ctx.emitter,
         signal: ctx.signal || ctx.abortController?.signal,
       });
@@ -441,6 +447,36 @@ const DRIVER_REGISTRY = {
         currentModelId: grok.resolveGrokCatalogCurrentModelId(models, currentModelId),
         models,
       };
+    },
+  },
+  agy: {
+    async runTurn(ctx) {
+      return getAgyAcp().runAgyAcpTurn({
+        prompt: ctx.prompt,
+        attachments: ctx.attachments,
+        cwd: ctx.cwd,
+        model: ctx.model,
+        env: ctx.env,
+        binPath: ctx.binPath,
+        permissionMode: ctx.permissionMode,
+        chatSessionId: ctx.chatSessionId,
+        requestApprovalFromRenderer: ctx.requestApprovalFromRenderer,
+        clearPendingApprovals: ctx.clearPendingApprovals,
+        historySeed: ctx.historySeed,
+        resumeSessionId: ctx.resumeSessionId,
+        injectedMcpServers: ctx.injectedMcpServers,
+        emitter: ctx.emitter,
+        signal: ctx.signal,
+        assertSessionValid: ctx.assertSessionValid,
+      });
+    },
+    async listModels(ctx) {
+      return getAgyAcp().listAgyAcpModels({
+        binPath: ctx.binPath,
+        env: ctx.env,
+        cwd: ctx.cwd,
+        signal: ctx.abortController?.signal || ctx.signal,
+      });
     },
   },
   // MiMo Code is an OpenCode fork, so this mirrors the opencode entry above.

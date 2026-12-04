@@ -274,7 +274,7 @@ export function flushQueuedTrayPanelConnectHostsImpl(getCtx: AppContextGetter) {
 }
 
 export function handleGlobalHotkeyKeyDownImpl(getCtx: AppContextGetter, e: KeyboardEvent) {
-  const { HOTKEY_DEBUG, closeTabKeyStr, executeHotkeyAction, hotkeyScheme, keyBindings, matchesKeyBinding } = getCtx();
+  const { HOTKEY_DEBUG, executeHotkeyAction, hotkeyScheme, keyBindings, matchesKeyBinding } = getCtx();
 {
     if (
       isTargetInsideRemoteDesktopCapture(e.target, e.composedPath?.bind(e))
@@ -284,8 +284,14 @@ export function handleGlobalHotkeyKeyDownImpl(getCtx: AppContextGetter, e: Keybo
     }
 
     const isMac = hotkeyScheme === 'mac';
+    // Secondary chords added in Settings share the action of their default
+    // binding, so every "is this action's shortcut?" check must scan all of them.
+    const matchesActionHotkey = (action: string): boolean => keyBindings.some((binding) => (
+      binding.action === action
+      && matchesKeyBinding(e, isMac ? binding.mac : binding.pc, isMac)
+    ));
     const target = e.target as HTMLElement;
-    const isCloseTabHotkey = closeTabKeyStr ? matchesKeyBinding(e, closeTabKeyStr, isMac) : false;
+    const isCloseTabHotkey = matchesActionHotkey('closeTab');
     const dialogHotkeyScope = target.closest?.('[data-hotkey-close-tab="true"]');
 
     if (isCloseTabHotkey && dialogHotkeyScope) {
@@ -312,15 +318,9 @@ export function handleGlobalHotkeyKeyDownImpl(getCtx: AppContextGetter, e: Keybo
       target instanceof HTMLElement &&
       !!target.closest?.(".xterm, .xterm-helper-textarea, .xterm-screen, .xterm-viewport");
 
-    const quickSwitchBinding = keyBindings.find((binding) => binding.action === 'quickSwitch');
-    const quickSwitchKeyStr = quickSwitchBinding ? (isMac ? quickSwitchBinding.mac : quickSwitchBinding.pc) : null;
-    const isQuickSwitchHotkey = quickSwitchKeyStr ? matchesKeyBinding(e, quickSwitchKeyStr, isMac) : false;
-    const paneZoomBinding = keyBindings.find((binding) => binding.action === 'togglePaneZoom');
-    const paneZoomKeyStr = paneZoomBinding ? (isMac ? paneZoomBinding.mac : paneZoomBinding.pc) : null;
-    const isPaneZoomHotkey = paneZoomKeyStr ? matchesKeyBinding(e, paneZoomKeyStr, isMac) : false;
-    const hostTreeBinding = keyBindings.find((binding) => binding.action === 'toggleHostTree');
-    const hostTreeKeyStr = hostTreeBinding ? (isMac ? hostTreeBinding.mac : hostTreeBinding.pc) : null;
-    const isHostTreeHotkey = hostTreeKeyStr ? matchesKeyBinding(e, hostTreeKeyStr, isMac) : false;
+    const isQuickSwitchHotkey = matchesActionHotkey('quickSwitch');
+    const isPaneZoomHotkey = matchesActionHotkey('togglePaneZoom');
+    const isHostTreeHotkey = matchesActionHotkey('toggleHostTree');
 
     if (
       (isFormElement || isMonacoElement)
@@ -413,8 +413,13 @@ export function handleGlobalHotkeyKeyDownImpl(getCtx: AppContextGetter, e: Keybo
 
       // An unavailable action must leave the chord to the terminal.
       // Broadcast keeps Ctrl/Cmd+B for tmux; the host list keeps Ctrl/Cmd+Shift+B
-      // when the sidebar cannot show. Dispatch once before consuming it.
-      if (binding.action === 'broadcast' || binding.action === 'toggleHostTree') {
+      // when the sidebar cannot show; addSessionToWorkspace keeps Ctrl/Cmd+N
+      // when no workspace tab is active. Dispatch once before consuming it.
+      if (
+        binding.action === 'broadcast'
+        || binding.action === 'toggleHostTree'
+        || binding.action === 'addSessionToWorkspace'
+      ) {
         if (executeHotkeyAction(binding.action, e) === true) {
           e.preventDefault();
           e.stopPropagation();
@@ -1237,6 +1242,17 @@ export function executeHotkeyActionImpl(getCtx: AppContextGetter, action: string
         // button, but without having to open QS first.
         setAddToWorkspaceDialog({ mode: 'create' });
         break;
+      case 'addSessionToWorkspace': {
+        // Open the same append-mode picker the workspace tab context menu
+        // uses, targeting the currently active workspace. A standalone tab
+        // (or vault/settings) has no workspace to append into, so return false
+        // to leave the chord for the active surface or terminal.
+        const currentId = activeTabStore.getActiveTabId();
+        const activeWs = (workspaces ?? []).find((w) => w.id === currentId);
+        if (!activeWs || typeof setAddToWorkspaceDialog !== 'function') return false;
+        setAddToWorkspaceDialog({ mode: 'append', workspaceId: activeWs.id });
+        return true;
+      }
       case 'portForwarding':
         // Navigate to vault and open port forwarding section
         setActiveTabId('vault');

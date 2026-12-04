@@ -60,6 +60,8 @@ export interface GlobalManagerRow {
    */
   canActivate: boolean;
   messageCount: number;
+  /** Timestamp of the last user/assistant message (falls back to createdAt/updatedAt). */
+  lastMessageAt: number;
 }
 
 export interface BuildGlobalManagerRowsInput {
@@ -90,6 +92,21 @@ function resolveHistoricalHostLabel(
   if (names.length === 0) return '';
   if (names.length <= 2) return names.join(', ');
   return `${names[0]}, ${names[1]} +${names.length - 2}`;
+}
+
+export function getSessionLastMessageAt(session: AISession): number {
+  for (let index = session.messages.length - 1; index >= 0; index--) {
+    const message = session.messages[index];
+    if (
+      (message.role === 'user' || message.role === 'assistant')
+      && Number.isFinite(message.timestamp)
+    ) {
+      return message.timestamp;
+    }
+  }
+  return Number.isFinite(session.createdAt) && session.createdAt > 0
+    ? session.createdAt
+    : session.updatedAt;
 }
 
 export function buildGlobalManagerRows(input: BuildGlobalManagerRowsInput): GlobalManagerRow[] {
@@ -165,10 +182,14 @@ export function buildGlobalManagerRows(input: BuildGlobalManagerRowsInput): Glob
       if (session.scope.type === 'workspace') {
         const title = workspaceTitles.get(session.scope.targetId ?? '');
         if (title != null && !session.scopeDangling) {
+          // Live title wins so a rename is reflected immediately.
           scopeLabel = title;
           isDangling = false;
         } else {
-          scopeLabel = resolveHistoricalHostLabel(session.scope.hostIds, hostNamesById);
+          // Workspace is gone/dangling: prefer the name captured at bind time,
+          // then fall back to the historical host labels.
+          scopeLabel = session.workspaceNameSnapshot
+            || resolveHistoricalHostLabel(session.scope.hostIds, hostNamesById);
           isDangling = true;
         }
       } else if (session.scope.type === 'terminal') {
@@ -208,10 +229,12 @@ export function buildGlobalManagerRows(input: BuildGlobalManagerRowsInput): Glob
         activeElsewhereTarget,
         canActivate: Boolean(isCurrentView || currentScopeTargetId || isActiveElsewhere),
         messageCount: session.messages.length,
+        lastMessageAt: getSessionLastMessageAt(session),
       } satisfies GlobalManagerRow;
     })
-    // Newest first; the filter helpers preserve this order.
-    .sort((a, b) => b.session.updatedAt - a.session.updatedAt);
+    // Newest conversation first; renaming updates `updatedAt` for sync but must
+    // not reorder rows or turn old chats into "just now".
+    .sort((a, b) => b.lastMessageAt - a.lastMessageAt);
 }
 
 export interface GlobalManagerFilter {

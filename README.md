@@ -46,6 +46,8 @@
   <a href="./README.md">English</a> · <a href="./README.zh-CN.md">简体中文</a> · <a href="./README.zh-TW.md">繁體中文</a> · <a href="./README.ja-JP.md">日本語</a>
 </p>
 
+> **Notice:** The plugin system and the current official plugins (Netcatty Database and Netcatty Monitor) are still in an unstable stage. Please keep that in mind while using them. If you run into a problem, feel free to [open an Issue](https://github.com/binaricat/Netcatty/issues) — I'll fix it as soon as I can. See the [announcement](https://github.com/binaricat/Netcatty/discussions/4554).
+
 ---
 
 <img width="3358" height="1984" alt="image" src="docs/assets/readme/overview.webp" />
@@ -64,6 +66,8 @@
 - 🚀 **Multi-host orchestration** — coordinate tasks across multiple servers simultaneously
 - 🔥 **Intelligent context awareness** — understands your server environment and provides tailored responses
 - 🚀 **One-click complex operations** — set up clusters, deploy services, and more with simple instructions
+
+To search the web with DeepSeek, open **Settings → AI → Web Search**, enable web search, select **DeepSeek**, and enter your DeepSeek API key. You can use it with your current chat model. [DeepSeek Search API and pricing](https://api-docs.deepseek.com/guides/search/)
 
 ### 🎬 AI in Action
 
@@ -85,6 +89,8 @@ Watch Catty Agent orchestrate a Docker Swarm cluster across two servers in one c
 
 <a name="plugin-system"></a>
 # 🧩 Plugin System — Extend Netcatty Safely
+
+> **Notice:** The plugin system and the current official plugins (Netcatty Database and Netcatty Monitor) are still in an unstable stage. Please keep that in mind while using them. If you run into a problem, feel free to [open an Issue](https://github.com/binaricat/Netcatty/issues) — I'll fix it as soon as I can. See the [announcement](https://github.com/binaricat/Netcatty/discussions/4554).
 
 > **Build and install rich extensions without exposing your SSH keys or host renderer.** Netcatty's security-first plugin platform runs ordinary extensions inside an offline, sandboxed runtime and renders custom views exclusively through **Host-Rendered UI** (closed Shadow DOM + native Monaco, DataGrid, BI/Metric charts, and Vault SSH tunnel brokers).
 
@@ -160,6 +166,7 @@ If you regularly work with a fleet of servers, Netcatty is built for speed and f
 - **Fast search** — locate hosts and groups quickly
 
 ### 🖥️ Terminal Workspaces
+- Right-click a standalone terminal tab and choose **Convert to Workspace** to keep your running shell as the first pane.
 - **Split panes** — horizontal and vertical splits for multi-tasking
 - **Session management** — run multiple connections side-by-side
 - **Save current screen** — right-click a terminal to save the visible final text, without replaying keystrokes or overwritten output; scroll first to save an earlier screen.

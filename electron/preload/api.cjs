@@ -39,6 +39,16 @@ function createPreloadApi(ctx) {
     }
     for (const listener of hostBrowserPanelListeners) listener(request);
   });
+  let coldStartIntentsSettled = false;
+  const coldStartIntentsSettledListeners = new Set();
+  // Main App mounts lazily; latch the cold-start settled signal so late
+  // subscribers still receive it once without racing live delivery.
+  ctx.ipcRenderer?.on?.("netcatty:startup:coldStartIntentsSettled", () => {
+    coldStartIntentsSettled = true;
+    for (const listener of [...coldStartIntentsSettledListeners]) {
+      listener();
+    }
+  });
   // Lightweight test contexts may omit this map; default so closeSession never throws.
   if (!ctx.moshSessionReadyListeners) {
     ctx.moshSessionReadyListeners = new Map();
@@ -529,8 +539,12 @@ function createPreloadApi(ctx) {
       timeoutMs: options?.timeoutMs,
     });
   },
-  readWslSessionDirectory: (sessionId, operation, path) =>
-    ipcRenderer.invoke('netcatty:local:wslDirectory', { sessionId, operation, path }),
+  readLocalSessionDirectory: (sessionId, operation, path) =>
+    ipcRenderer.invoke('netcatty:local:sessionDirectory', { sessionId, operation, path }),
+  readLocalSessionGitHead: (sessionId, cwd) =>
+    ipcRenderer.invoke("netcatty:local:gitHead", { sessionId, cwd }),
+  listLocalSessionGitBranches: (sessionId, cwd, worktreeRoot) =>
+    ipcRenderer.invoke("netcatty:local:gitBranch", { sessionId, cwd, worktreeRoot }),
   getSessionRemoteInfo: async (sessionId) => {
     return ipcRenderer.invoke("netcatty:ssh:remoteInfo", { sessionId });
   },
@@ -1594,9 +1608,28 @@ function createPreloadApi(ctx) {
     return () => ipcRenderer.removeListener("netcatty:openTerminalPath", handler);
   },
   onColdStartIntentsSettled: (callback) => {
-    const handler = () => callback();
-    ipcRenderer.on("netcatty:startup:coldStartIntentsSettled", handler);
-    return () => ipcRenderer.removeListener("netcatty:startup:coldStartIntentsSettled", handler);
+    if (typeof callback !== "function") return () => {};
+    let active = true;
+    let delivered = false;
+    const deliver = () => {
+      if (!active || delivered) return;
+      delivered = true;
+      coldStartIntentsSettledListeners.delete(deliver);
+      try {
+        callback();
+      } catch (err) {
+        console.error("Cold-start intents settled callback failed", err);
+      }
+    };
+    if (coldStartIntentsSettled) {
+      queueMicrotask(deliver);
+    } else {
+      coldStartIntentsSettledListeners.add(deliver);
+    }
+    return () => {
+      active = false;
+      coldStartIntentsSettledListeners.delete(deliver);
+    };
   },
   setSshDeepLinkEnabled: (enabled) =>
     ipcRenderer.invoke("netcatty:deepLink:ssh:setEnabled", { enabled }),
@@ -2057,6 +2090,9 @@ function createPreloadApi(ctx) {
   readClipboardImage: async () => {
     return ipcRenderer.invoke("netcatty:clipboard:readImage");
   },
+  readClipboardImagePng: async () => {
+    return ipcRenderer.invoke("netcatty:clipboard:readImagePng");
+  },
   hasClipboardImage: async () => {
     return ipcRenderer.invoke("netcatty:clipboard:hasImage");
   },
@@ -2266,7 +2302,7 @@ function createPreloadApi(ctx) {
     return ipcRenderer.invoke("netcatty:ai:vault-agent:response", { requestId, result });
   },
   // SDK external agent streaming
-  aiSdkAgentStream: async (requestId, chatSessionId, sdkBackend, prompt, cwd, providerId, model, existingSessionId, historyMessages, images, toolIntegrationMode, defaultTargetSession, userSkillsContext, agentEnv, agentCommand, codexRuntime, permissionMode, codebuddyOptions) => {
+  aiSdkAgentStream: async (requestId, chatSessionId, sdkBackend, prompt, cwd, providerId, model, existingSessionId, historyMessages, images, toolIntegrationMode, defaultTargetSession, userSkillsContext, agentEnv, agentCommand, codexRuntime, permissionMode, codebuddyOptions, chooseGrokMode) => {
     const advanced = codebuddyOptions && typeof codebuddyOptions === "object"
       ? {
           effort: codebuddyOptions.effort,
@@ -2296,6 +2332,7 @@ function createPreloadApi(ctx) {
       agentCommand,
       codexRuntime,
       permissionMode,
+      ...(chooseGrokMode === true ? { chooseGrokMode: true } : {}),
       ...advanced,
     });
   },
@@ -2557,6 +2594,13 @@ function createPreloadApi(ctx) {
     getStats: () => ipcRenderer.invoke("netcatty:remote-desktop-recording:stats"),
     openFolder: () => ipcRenderer.invoke("netcatty:remote-desktop-recording:open-folder"),
     runGc: (options) => ipcRenderer.invoke("netcatty:remote-desktop-recording:gc", options),
+  },
+  externalEditor: {
+    detect: () => ipcRenderer.invoke("netcatty:external-editor:detect"),
+    getBridgeConfigStatus: () => ipcRenderer.invoke("netcatty:external-editor:bridge-config-status"),
+    installBridgeConfig: () => ipcRenderer.invoke("netcatty:external-editor:install-bridge-config"),
+    removeBridgeConfig: () => ipcRenderer.invoke("netcatty:external-editor:remove-bridge-config"),
+    openRemote: (payload) => ipcRenderer.invoke("netcatty:external-editor:open-remote", payload),
   },
     };
   }

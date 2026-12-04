@@ -191,6 +191,7 @@ interface TopTabsProps {
   onCopySession: (sessionId: string) => void;
   onDuplicateSession?: (sessionId: string) => void;
   onCopySessionToNewWindow: (sessionId: string) => void;
+  onConvertSessionToWorkspace?: (sessionId: string) => void;
   onMoveSessionToNewWindow?: (sessionId: string) => void;
   onEditHost?: (host: Host) => void;
   onRenameWorkspace: (workspaceId: string) => void;
@@ -217,6 +218,7 @@ interface TopTabsProps {
     tabInsertionTarget?: { tabId: string; position: 'before' | 'after'; additionalTabIds?: readonly string[] },
   ) => void;
   onAppendHostToWorkspace?: (workspaceId: string, hostId: string) => void;
+  onRequestAddToWorkspace?: (workspaceId: string) => void;
   showSftpTab: boolean;
   showHostTreeSidebar: boolean;
   switchTabKeyBinding: Pick<KeyBinding, 'mac' | 'pc'> | null;
@@ -248,6 +250,7 @@ const TopTabsInner: React.FC<TopTabsProps> = ({
   onDuplicateSession,
   onCopySessionToNewWindow,
   onMoveSessionToNewWindow,
+  onConvertSessionToWorkspace,
   onEditHost,
   onRenameWorkspace,
   onCopyWorkspace,
@@ -270,6 +273,7 @@ const TopTabsInner: React.FC<TopTabsProps> = ({
   onReorderTabs,
   onRemoveSessionFromWorkspace,
   onAppendHostToWorkspace,
+  onRequestAddToWorkspace,
   showSftpTab,
   showHostTreeSidebar,
   switchTabKeyBinding,
@@ -288,6 +292,7 @@ const TopTabsInner: React.FC<TopTabsProps> = ({
   const {
     hotkeyScheme,
     showTabNumberBadges,
+    removeTopTabsDragArea,
     shellOnlyTabNumberShortcuts,
   } = useSettingsChromeStore();
   const switchTabKey = hotkeyScheme === 'mac'
@@ -989,6 +994,7 @@ const TopTabsInner: React.FC<TopTabsProps> = ({
             onDuplicateSession={onDuplicateSession}
             onCopySessionToNewWindow={onCopySessionToNewWindow}
             onMoveSessionToNewWindow={onMoveSessionToNewWindow}
+            onConvertSessionToWorkspace={onConvertSessionToWorkspace}
             onEditHost={onEditHost}
             renderBulkCloseItems={renderBulkCloseItems}
             dynamicTabTitleMode={dynamicTabTitleMode}
@@ -1031,6 +1037,7 @@ const TopTabsInner: React.FC<TopTabsProps> = ({
             onTabDrop={handleTabDrop}
             onRenameWorkspace={onRenameWorkspace}
             onCopyWorkspace={onCopyWorkspace}
+            onRequestAddToWorkspace={onRequestAddToWorkspace}
             onCloseWorkspace={onCloseWorkspace}
             onDetachSessionFromWorkspace={handleDetachSessionFromWorkspace}
             renderBulkCloseItems={renderBulkCloseItems}
@@ -1087,6 +1094,7 @@ const TopTabsInner: React.FC<TopTabsProps> = ({
     <div
       data-top-tabs-root
       data-section="top-tabs"
+      data-remove-top-tabs-drag-area={removeTopTabsDragArea ? 'true' : undefined}
       className="relative w-full bg-secondary app-drag"
       style={{
         ...dragRegionNoSelect,
@@ -1099,9 +1107,11 @@ const TopTabsInner: React.FC<TopTabsProps> = ({
         tabsContainerRef={tabsContainerRef}
         updateScrollState={updateScrollState}
       />
-      {/* Always-on drag stripe so the window can be moved even when tabs fill the bar */}
-      <div className="absolute inset-x-0 top-0 h-1 app-drag pointer-events-auto z-10" style={dragRegionStyle} aria-hidden />
+      {!removeTopTabsDragArea && (
+        <div className="absolute inset-x-0 top-0 h-1 app-drag pointer-events-auto z-10" style={dragRegionStyle} aria-hidden />
+      )}
       <div
+        data-section="top-tabs-toolbar-row"
         className="h-9 flex items-end gap-0 app-drag overflow-visible"
         style={{
           ...dragRegionStyle,
@@ -1384,9 +1394,11 @@ export const topTabsAreEqual = (prev: TopTabsProps, next: TopTabsProps): boolean
     prev.onCopySession === next.onCopySession &&
     prev.onDuplicateSession === next.onDuplicateSession &&
     prev.onCopySessionToNewWindow === next.onCopySessionToNewWindow &&
+    prev.onConvertSessionToWorkspace === next.onConvertSessionToWorkspace &&
     prev.onMoveSessionToNewWindow === next.onMoveSessionToNewWindow &&
     prev.onEditHost === next.onEditHost &&
     prev.onAppendHostToWorkspace === next.onAppendHostToWorkspace &&
+    prev.onRequestAddToWorkspace === next.onRequestAddToWorkspace &&
     prev.onCopyWorkspace === next.onCopyWorkspace &&
     prev.onOpenSettings === next.onOpenSettings &&
     prev.onLockApp === next.onLockApp &&

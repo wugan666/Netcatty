@@ -1,9 +1,11 @@
-import { createPluginRemoteTree } from './pluginRemoteTree';
+import { createPluginRemoteTree, isDuplicatePluginViewNodeError } from './pluginRemoteTree';
 import { registerLoadedPluginViewSessions } from './pluginViewSessionRegistry';
 import { validatePluginStylesheet } from '@/domain/pluginViewStylePolicy.cjs';
 import type { HostDrawnViewEvent } from '@netcatty/plugin-contract';
 
-type Bridge = Pick<NonNullable<ReturnType<typeof import('../../infrastructure/services/netcattyBridge').netcattyBridge.get>>, 'openHostDrawnPluginView' | 'closeHostDrawnPluginView' | 'onHostDrawnPluginViewUpdate' | 'onPluginViewClosed' | 'sendHostDrawnPluginViewEvent' | 'getPluginViewResource'>;
+type NetcattyBridgeApi = NonNullable<ReturnType<typeof import('../../infrastructure/services/netcattyBridge').netcattyBridge.get>>;
+type Bridge = Pick<NetcattyBridgeApi, 'openHostDrawnPluginView' | 'closeHostDrawnPluginView' | 'onHostDrawnPluginViewUpdate' | 'onPluginViewClosed' | 'sendHostDrawnPluginViewEvent' | 'getPluginViewResource'>
+  & Partial<Pick<NetcattyBridgeApi, 'logDiagnostic'>>;
 export type PluginViewSnapshot = { tree: ReturnType<ReturnType<typeof createPluginRemoteTree>['snapshot']>; css: string; loading: boolean; error: boolean; settled: boolean };
 const empty = (): PluginViewSnapshot => ({ tree: { children: [] }, css: '', loading: true, error: false, settled: true });
 const EMPTY_FIRST_FRAME_GRACE_MS = 60;
@@ -26,7 +28,10 @@ export class PluginViewSessions {
     const id = crypto.randomUUID();
     const tree = createPluginRemoteTree();
     let state = empty(); let sequence = 1; let eventId = 0; let disposed = false; let users = 0;
+    let loggedDuplicateNode = false;
     let lastRawCss: string | null = null;
+    let pendingCss: string | null = null;
+    let pendingRawCss: string | null = null;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let emptyFrameTimer: ReturnType<typeof setTimeout> | undefined;
     const listeners = new Set<() => void>();
@@ -42,14 +47,26 @@ export class PluginViewSessions {
     if (!bridge.openHostDrawnPluginView || !bridge.onHostDrawnPluginViewUpdate || !bridge.onPluginViewClosed) throw new Error('Plugin views unavailable');
     cleanup.push(bridge.onHostDrawnPluginViewUpdate((update) => {
       if (disposed || update.kind !== 'host-ui.update' || update.instanceId !== id || update.viewId !== request.viewId) return;
+      let stagedCss: string | null = null;
+      let stagedRawCss: string | null = null;
       try {
         if (update.sequence !== sequence++) throw new Error('Invalid plugin update order');
-        const nextCss = update.cssUnchanged
-          ? state.css
-          : (lastRawCss !== null && update.css === lastRawCss)
-            ? state.css
-            : ((lastRawCss = update.css), validatePluginStylesheet(update.css));
+        if (update.cssUnchanged || update.css === undefined) {
+          // keep pending CSS, if any, for the nextCss fallback below
+        } else if (lastRawCss !== null && update.css === lastRawCss) {
+          // Explicit CSS equal to the last committed raw CSS supersedes any pending stylesheet.
+          pendingCss = null;
+          pendingRawCss = null;
+        } else {
+          stagedCss = validatePluginStylesheet(update.css);
+          stagedRawCss = update.css;
+        }
+        const nextCss = stagedCss ?? pendingCss ?? state.css;
         const nextTree = tree.apply(update.mutations);
+        if (stagedRawCss !== null) lastRawCss = stagedRawCss;
+        else if (pendingRawCss !== null) lastRawCss = pendingRawCss;
+        pendingCss = null;
+        pendingRawCss = null;
         const settled = (update.acknowledgedEvent ?? 0) >= eventId;
         if (state.loading && !hasRenderableTreeContent(nextTree)) {
           // Hold the host loading surface briefly while an older SDK flushes its
@@ -68,7 +85,34 @@ export class PluginViewSessions {
           emptyFrameTimer = undefined;
         }
         publish({ tree: nextTree, css: nextCss, loading: false, error: false, settled });
-      } catch { dispose(true); }
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        console.warn(`[PluginViewSession] Failed to apply update for ${request.viewId}: ${message}`, error);
+        const duplicateNode = isDuplicatePluginViewNodeError(error);
+        if (!duplicateNode || !loggedDuplicateNode) {
+          if (duplicateNode) loggedDuplicateNode = true;
+          void bridge.logDiagnostic?.({
+            source: 'plugin-view',
+            message: `Failed to apply update for ${request.viewId}: ${message}`,
+            extra: {
+              kind: duplicateNode ? 'duplicate-node-update' : 'apply-update-failed',
+              viewId: request.viewId,
+              sequence: update.sequence,
+              mutationCount: Array.isArray(update.mutations) ? update.mutations.length : null,
+            },
+          }).catch(() => {});
+        }
+        // Recoverable duplicate-only batches are normalized as moves in
+        // createPluginRemoteTree(); only unrecoverable duplicates reach here.
+        if (duplicateNode) {
+          if (stagedCss !== null && stagedRawCss !== null) {
+            pendingCss = stagedCss;
+            pendingRawCss = stagedRawCss;
+          }
+          return;
+        }
+        dispose(true);
+      }
     }));
     cleanup.push(bridge.onPluginViewClosed((event) => { if (event.instanceId === id) dispose(true); }));
     void bridge.openHostDrawnPluginView({ ...request, instanceId: id }).then(() => {
@@ -100,7 +144,18 @@ export class PluginViewSessions {
       send: (event: HostDrawnViewEvent) => {
         if (disposed || users === 0) return;
         publish({ ...state, settled: false });
-        void bridge.sendHostDrawnPluginViewEvent?.(id, { ...event, eventId: ++eventId }).catch(() => dispose(true));
+        void bridge.sendHostDrawnPluginViewEvent?.(id, { ...event, eventId: ++eventId }).catch((error) => {
+          const message = error instanceof Error ? error.message : String(error);
+          console.warn(`[PluginViewSession] Failed to send event for ${request.viewId}: ${message}`);
+          if (!disposed) {
+            void bridge.logDiagnostic?.({
+              source: 'plugin-view',
+              message: `Failed to send event for ${request.viewId}: ${message}`,
+              extra: { kind: 'send-event-failed', viewId: request.viewId, eventType: event.type },
+            }).catch(() => {});
+          }
+          dispose(true);
+        });
       },
       dispose,
     };

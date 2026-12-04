@@ -272,38 +272,11 @@ async function findClipboardImageFile({ clipboard, fsImpl = fs, pathImpl = path 
   return { ...file, ext, mediaType: CLIPBOARD_IMAGE_FILE_MEDIA_TYPES[ext] };
 }
 
-async function readClipboardImage({
+async function readClipboardImagePngBytes({
   clipboard,
-  fsImpl = fs,
-  pathImpl = path,
-  tempDirBridge,
   nativeImageImpl = null,
-  now = () => new Date(),
 } = {}) {
-  if (!clipboard || !tempDirBridge?.getTempFilePath) {
-    return null;
-  }
-
-  try {
-    // A copied image file wins over the bitmap: Windows Explorer can attach a
-    // thumbnail/icon bitmap next to CF_HDROP, and the file is the real image.
-    // It is staged as a temp copy because callers delete the returned path
-    // after uploading, which must never touch the user's original file.
-    const imageFile = await findClipboardImageFile({ clipboard, fsImpl, pathImpl });
-    if (imageFile) {
-      const name = createClipboardImageFileName(now()).replace(/\.png$/, imageFile.ext);
-      const imagePath = tempDirBridge.getTempFilePath(name);
-      await fsImpl.promises.copyFile(imageFile.path, imagePath);
-      return {
-        path: imagePath,
-        name,
-        mediaType: imageFile.mediaType,
-        size: imageFile.size,
-      };
-    }
-  } catch {
-    // Fall through to the bitmap formats.
-  }
+  if (!clipboard) return null;
 
   try {
     let content = null;
@@ -354,7 +327,46 @@ async function readClipboardImage({
     }
 
     if (!Buffer.isBuffer(content) || content.length === 0) return null;
+    return content;
+  } catch {
+    return null;
+  }
+}
 
+async function readClipboardImage({
+  clipboard,
+  fsImpl = fs,
+  pathImpl = path,
+  tempDirBridge,
+  nativeImageImpl = null,
+  now = () => new Date(),
+} = {}) {
+  if (!clipboard || !tempDirBridge?.getTempFilePath) return null;
+
+  try {
+    // A copied image file wins over the bitmap: Windows Explorer can attach a
+    // thumbnail/icon bitmap next to CF_HDROP, and the file is the real image.
+    // It is staged as a temp copy because callers delete the returned path
+    // after uploading, which must never touch the user's original file.
+    const imageFile = await findClipboardImageFile({ clipboard, fsImpl, pathImpl });
+    if (imageFile) {
+      const name = createClipboardImageFileName(now()).replace(/\.png$/, imageFile.ext);
+      const imagePath = tempDirBridge.getTempFilePath(name);
+      await fsImpl.promises.copyFile(imageFile.path, imagePath);
+      return {
+        path: imagePath,
+        name,
+        mediaType: imageFile.mediaType,
+        size: imageFile.size,
+      };
+    }
+  } catch {
+    // Fall through to the bitmap formats.
+  }
+
+  try {
+    const content = await readClipboardImagePngBytes({ clipboard, nativeImageImpl });
+    if (!content) return null;
     const name = createClipboardImageFileName(now());
     const imagePath = tempDirBridge.getTempFilePath(name);
     await fsImpl.promises.writeFile(imagePath, content);
@@ -439,4 +451,5 @@ module.exports = {
   parseClipboardTextFilePaths,
   readClipboardFiles,
   readClipboardImage,
+  readClipboardImagePngBytes,
 };
