@@ -39,10 +39,13 @@ test('Ctrl+N opens AddToWorkspaceDialog inside a workspace and passes through to
 
   try {
     dom.window.eval(`
-      Object.defineProperty(navigator, 'platform', { configurable: true, value: 'Win32' });
+      // Non-Windows host: on Windows the Windows Terminal key feel is on by
+      // default and hands plain Ctrl chords (Ctrl+N included) to the remote
+      // program before app shortcuts, which is covered by terminalControlChord tests.
+      Object.defineProperty(navigator, 'platform', { configurable: true, value: 'Linux x86_64' });
       Object.defineProperty(navigator, 'userAgent', {
         configurable: true,
-        value: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/148.0.0.0 Safari/537.36',
+        value: 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/148.0.0.0 Safari/537.36',
       });
       window.matchMedia = () => ({ matches: false, addListener(){}, removeListener(){}, addEventListener(){}, removeEventListener(){} });
       window.ResizeObserver = window.IntersectionObserver = class { observe(){} unobserve(){} disconnect(){} };
