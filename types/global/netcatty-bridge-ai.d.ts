@@ -1,13 +1,15 @@
 import type { CodebuddyAdvancedOptions } from '../../infrastructure/ai/types';
+import type { TitleDiagnosticEvent } from '../../domain/titleDiagnostics';
 
 declare global {
   interface NetcattyBridge {
     // AI / external agents
+    aiRecordTitleDiagnostic?(event: TitleDiagnosticEvent): Promise<boolean>;
     aiPrivacyStatus?(): Promise<{ ok: boolean; enabled?: boolean; error?: string }>;
     aiPrivacyTransform?(request: { chatSessionId: string; operation: 'redact' | 'restore' | 'restoreStrict'; value: unknown }): Promise<{ ok: boolean; value?: unknown; error?: string }>;
     aiPrivacyClearSession?(chatSessionId: string): Promise<{ ok: boolean; error?: string }>;
     aiSyncProviders?(providers: Array<{ id: string; providerId: string; apiKey?: string; baseURL?: string; enabled: boolean }>): Promise<{ ok: boolean }>;
-    aiChatStream?(requestId: string, url: string, headers?: Record<string, string>, body?: string, providerId?: string, idleTimeoutMs?: number): Promise<{ ok: boolean; statusCode?: number; statusText?: string; error?: string; aborted?: boolean }>;
+    aiChatStream?(requestId: string, url: string, headers?: Record<string, string>, body?: string, providerId?: string, idleTimeoutMs?: number): Promise<{ ok: boolean; statusCode?: number; statusText?: string; retryAfterMs?: number; error?: string; aborted?: boolean }>;
     aiChatCancel?(requestId: string): Promise<boolean>;
     aiFetch?(url: string, method?: string, headers?: Record<string, string>, body?: string, providerId?: string, skipHostCheck?: boolean, followRedirects?: boolean, skipTLSVerify?: boolean): Promise<{ ok: boolean; status?: number; data: string; error?: string }>;
     aiAllowlistAddHost?(baseURL: string): Promise<{ ok: boolean; error?: string }>;
@@ -98,6 +100,7 @@ declare global {
     }>;
     aiMcpUpdateSessions?(sessions: Array<{
       sessionId: string;
+      externalMcpOwned?: true;
       hostId?: string;
       hostname: string;
       label: string;
@@ -113,6 +116,7 @@ declare global {
     /** Update the app-owned live session snapshot used by existing AI scopes. */
     aiMcpUpdateLiveSessions?(sessions: Array<{
       sessionId: string;
+      externalMcpOwned?: true;
       hostId?: string;
       hostname: string;
       label: string;

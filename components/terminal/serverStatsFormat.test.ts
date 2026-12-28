@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import {
   formatDiskCapacityGb,
   formatDiskCapacityRange,
+  formatFdCount,
   resolveTerminalDiskSummary,
 } from "./serverStatsFormat.ts";
 
@@ -69,4 +70,33 @@ test("terminal disk summary preserves legacy root-only stats as a fallback", () 
     }),
     { used: 12, total: 100, percent: 12 },
   );
+});
+
+test("terminal disk summary matches df percent on a single disk with reserved blocks", () => {
+  const summary = resolveTerminalDiskSummary({
+    diskUsed: 81,
+    diskTotal: 100,
+    diskPercent: 86,
+    disks: [
+      {
+        capacityKey: "/dev/sda1",
+        filesystemType: "ext4",
+        mountPoint: "/",
+        used: 81,
+        total: 100,
+        available: 14,
+        percent: 86,
+      },
+    ],
+  });
+
+  assert.deepEqual(summary, { used: 81, total: 100, percent: 86 });
+});
+
+test("formatFdCount abbreviates large counts", () => {
+  assert.equal(formatFdCount(512), "512");
+  assert.equal(formatFdCount(1500), "1.5K");
+  assert.equal(formatFdCount(52000), "52K");
+  assert.equal(formatFdCount(9_200_000), "9.2M");
+  assert.equal(formatFdCount(Number("9223372036854775807")), "∞");
 });

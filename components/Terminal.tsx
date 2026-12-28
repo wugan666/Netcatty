@@ -278,6 +278,7 @@ import {
   wakeTerminalFromHibernate,
   type TerminalRuntimeRefs,
 } from "./terminal/terminalRuntimeMount";
+import { notifyTerminalRuntimeChanged } from "./terminal/runtime/terminalRuntimeChange";
 import type { CreateXTermRuntimeContext } from "./terminal/runtime/createXTermRuntime";
 import { TerminalView } from "./terminal/TerminalView";
 import {
@@ -2156,6 +2157,7 @@ const TerminalComponent: React.FC<TerminalProps> = ({
     xtermRuntimeRef.current?.dispose();
     xtermRuntimeRef.current = null;
     termRef.current = null;
+    notifyTerminalRuntimeChanged(termRef);
     fitAddonRef.current = null;
     serializeAddonRef.current = null;
     searchAddonRef.current = null;
