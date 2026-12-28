@@ -268,6 +268,12 @@ export const parseSnippetImportPayload = (jsonString: string): SnippetExportPayl
   return parseSnippetImportObject(parsed);
 };
 
+/** Items in an import file that ask to run on connect or on terminal output. */
+export const countAutoRunSnippetImports = (payload: Pick<SnippetExportPayload, "snippets">): number =>
+  payload.snippets.filter((item) => item.trigger === "onConnect" || item.trigger === "onOutput").length;
+
+// An import never turns on automatic runs: the file may come from someone else,
+// so the trigger falls back to manual until the user enables it in the editor.
 const toImportedSnippet = (item: SnippetExportItem, id: string, order?: number): Snippet => ({
   id,
   label: item.label,
@@ -287,7 +293,7 @@ const toImportedSnippet = (item: SnippetExportItem, id: string, order?: number):
   ...(item.kind ? { kind: item.kind } : {}),
   ...(item.language ? { language: item.language } : {}),
   ...(item.description ? { description: item.description } : {}),
-  ...(item.trigger ? { trigger: item.trigger } : {}),
+  ...(item.trigger ? { trigger: "manual" as const } : {}),
   ...(item.triggerPattern ? { triggerPattern: item.triggerPattern } : {}),
   order,
 });

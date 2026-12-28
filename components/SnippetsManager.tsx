@@ -15,6 +15,7 @@ import { HotkeyScheme, KeyBinding, ManagedSource } from '../domain/models';
 import {
   buildSnippetExportPayload,
   combineSnippetImportPayloads,
+  countAutoRunSnippetImports,
   mergeSnippetImportPayload,
   parseSnippetImportPayload,
   type SnippetExportPayload,
@@ -266,7 +267,9 @@ export const SnippetImportDialogContent: React.FC<SnippetImportDialogContentProp
   onConfirmSkip,
   onConfirmOverwrite,
   onCancel,
-}) => (
+}) => {
+  const autoRunCount = pendingImport ? countAutoRunSnippetImports(pendingImport.payload) : 0;
+  return (
   <>
     <DialogHeader>
       <DialogTitle>{t('snippets.import.modal.title')}</DialogTitle>
@@ -309,6 +312,11 @@ export const SnippetImportDialogContent: React.FC<SnippetImportDialogContentProp
                 conflicts: pendingImport.conflicts,
               })}
             </div>
+            {autoRunCount > 0 && (
+              <div className="text-xs text-amber-600 dark:text-amber-400">
+                {t('snippets.import.modal.autoRunDisabled', { count: autoRunCount })}
+              </div>
+            )}
           </div>
         ) : (
           <div className="text-sm text-muted-foreground">
@@ -341,7 +349,8 @@ export const SnippetImportDialogContent: React.FC<SnippetImportDialogContentProp
       )}
     </DialogFooter>
   </>
-);
+  );
+};
 
 export const SnippetImportDialog: React.FC<SnippetImportDialogProps> = ({
   open,

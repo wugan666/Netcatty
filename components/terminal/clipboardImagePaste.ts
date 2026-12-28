@@ -77,7 +77,10 @@ export function sanitizeRemoteClipboardImageName(name: string): string {
 export function buildRemoteClipboardImagePath(cwd: string | null | undefined, fileName: string): string {
   const safeFileName = sanitizeRemoteClipboardImageName(fileName);
   const normalizedCwd = typeof cwd === "string" ? cwd.trim() : "";
-  if (!normalizedCwd) return "";
+  // The cwd is reported by the remote side (OSC 7) and ends up in the pasted
+  // text. A control character there could end the bracketed paste early and be
+  // read as keystrokes, so treat such a cwd as unknown.
+  if (!normalizedCwd || /\p{Cc}/u.test(normalizedCwd)) return "";
   const base = normalizedCwd.replace(/\/+$/g, "") || "/";
 
   if (base === "/") {

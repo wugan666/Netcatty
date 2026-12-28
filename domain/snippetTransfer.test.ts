@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import type { Snippet } from "./models.ts";
 import {
   buildSnippetExportPayload,
+  countAutoRunSnippetImports,
   combineSnippetImportPayloads,
   mergeSnippetImportPayload,
   parseSnippetImportPayload,
@@ -219,7 +220,10 @@ test("snippet export and import preserve dynamic group scope", () => {
 
   assert.deepEqual(parsed.snippets[0].targetGroups, ["Production", "Production/Web"]);
   assert.deepEqual(result.snippets[0].targetGroups, ["Production", "Production/Web"]);
-  assert.equal(result.snippets[0].trigger, "onOutput");
+  assert.equal(parsed.snippets[0].trigger, "onOutput");
+  assert.equal(countAutoRunSnippetImports(parsed), 1);
+  assert.equal(result.snippets[0].trigger, "manual");
+  assert.equal(result.snippets[0].triggerPattern, "ERROR");
 });
 
 test("snippet export and import preserve an explicitly empty dynamic group scope", () => {
@@ -352,4 +356,23 @@ test("snippet import resolves all-hosts scope against dynamic groups", () => {
   assert.deepEqual(merged.snippets[0].targetGroups, undefined);
   assert.equal(merged.snippets[1].targetsAllHosts, undefined);
   assert.deepEqual(merged.snippets[1].targetGroups, undefined);
+});
+
+test("overwriting an existing snippet never enables an imported trigger", () => {
+  const payload = parseSnippetImportPayload(JSON.stringify([{
+    label: "Imported",
+    command: "nct.log('x')",
+    kind: "script",
+    trigger: "onConnect",
+    targetsAllHosts: true,
+  }]));
+  const result = mergeSnippetImportPayload({
+    existingSnippets: [snippet({ id: "mine", label: "Mine", command: "nct.log('x')", kind: "script" })],
+    existingSnippetPackages: [],
+    payload,
+    conflictAction: "overwrite",
+    createId: () => "unused",
+  });
+  assert.equal(result.snippets[0].id, "mine");
+  assert.equal(result.snippets[0].trigger, "manual");
 });

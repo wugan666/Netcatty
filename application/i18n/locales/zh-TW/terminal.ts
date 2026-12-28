@@ -928,6 +928,7 @@ export const zhTWTerminalMessages: Messages = {
   'snippets.import.modal.downloadExamples': '下載範例檔案',
   'snippets.import.modal.multipleFiles': '已選擇 {count} 個檔案',
   'snippets.import.modal.parsedSummary': '{files} 個檔案，{total} 個程式碼片段，{packages} 個程式碼包，{conflicts} 個重複指令。主機繫結會被忽略。',
+  'snippets.import.modal.autoRunDisabled': '此檔案中有 {count} 個腳本要求自動執行。匯入後會改為手動執行；請檢查內容，再到腳本編輯器中重新開啟觸發方式。',
   'snippets.import.modal.confirm': '確認匯入',
   'snippets.import.conflict.skip': '跳過重複項',
   'snippets.import.conflict.overwrite': '覆蓋重複項',

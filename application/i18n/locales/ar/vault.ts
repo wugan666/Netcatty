@@ -107,6 +107,7 @@ export const arVaultMessages: Messages = {
   "vault.import.toast.completedTitle": "اكتمل الاستيراد",
   "vault.import.toast.failedTitle": "فشل الاستيراد",
   "vault.import.toast.noEntries": "لم يتم العثور على إدخالات قابلة للاستيراد في {format}.",
+  "vault.import.localCommands.confirm": "بعض المضيفات في هذا الملف تشغّل أمرًا على هذا الكمبيوتر عند الاتصال:\n\n{commands}\n\nلا تستورد الملف إلا إذا كنت تثق بمصدره. هل تريد المتابعة؟",
   "vault.import.toast.noNewHosts": "لم يتم استيراد مضيفات جديدة من {format}.",
   "vault.import.toast.summary": "تم استيراد المضيفات: {count} (تم تخطي {skipped}، والمكررة {duplicates}).",
   "vault.import.toast.firstIssue": "المشكلة الأولى: {issue}",

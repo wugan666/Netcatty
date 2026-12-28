@@ -917,6 +917,7 @@ Vaults 分頁維持扁平，不使用這塊背景。
   'vault.import.toast.completedTitle': '匯入完成',
   'vault.import.toast.failedTitle': '匯入失敗',
   'vault.import.toast.noEntries': '{format} 檔案中沒有可匯入的條目。',
+  'vault.import.localCommands.confirm': '此檔案中的部分主機在連線時會在這台電腦上執行指令：\n\n{commands}\n\n僅在信任檔案來源時匯入。要繼續嗎？',
   'vault.import.toast.noNewHosts': '從 {format} 沒有匯入到新的主機。',
   'vault.import.toast.summary': '已匯入 {count} 個主機（跳過 {skipped}，重複 {duplicates}）。',
   'vault.import.toast.firstIssue': '首個問題：{issue}',

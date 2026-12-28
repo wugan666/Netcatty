@@ -826,6 +826,7 @@ export const enTerminalMessages: Messages = {
   'snippets.import.modal.downloadExamples': 'Download samples',
   'snippets.import.modal.multipleFiles': '{count} files selected',
   'snippets.import.modal.parsedSummary': '{files} file(s), {total} script(s), {packages} script package(s), {conflicts} duplicate command(s). Host bindings are ignored.',
+  'snippets.import.modal.autoRunDisabled': '{count} script(s) in this file ask to run automatically. They are imported as manual; review them, then turn the trigger back on in the script editor.',
   'snippets.import.modal.confirm': 'Confirm import',
   'snippets.import.conflict.skip': 'Skip duplicates',
   'snippets.import.conflict.overwrite': 'Overwrite duplicates',

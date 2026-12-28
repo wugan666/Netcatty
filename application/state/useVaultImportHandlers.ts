@@ -26,6 +26,10 @@ import {
 const RETRY_VAULT_IMPORT_AFTER_CONCURRENT_EDIT = Symbol("retry-vault-import-after-concurrent-edit");
 import { sanitizeHost } from "../../domain/host";
 import type { VaultImportFormat } from "../../domain/vaultImport";
+import {
+  collectVaultImportLocalCommands,
+  formatVaultImportLocalCommands,
+} from "../../domain/vaultImportLocalCommands";
 import type { GroupConfig, Host, ManagedSource, SSHKey } from "../../types";
 import type { VaultImportNotifier, VaultImportOptions } from "./vaultImportOptions";
 
@@ -198,6 +202,13 @@ export function useVaultImportHandlers({
           updateProgress({ stage: "preparing", percent: 70 });
           await waitForVaultImportProgressPaint();
           throwIfCancelled();
+          const localCommands = collectVaultImportLocalCommands(result.hosts);
+          if (localCommands.length > 0 && !window.confirm(t("vault.import.localCommands.confirm", {
+            commands: formatVaultImportLocalCommands(localCommands),
+          }))) {
+            setImportProgress(null);
+            return;
+          }
           updateProgress({ stage: "saving", percent: 85 });
           await waitForVaultImportProgressPaint();
           throwIfCancelled();

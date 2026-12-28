@@ -928,6 +928,7 @@ export const zhCNTerminalMessages: Messages = {
   'snippets.import.modal.downloadExamples': '下载示例文件',
   'snippets.import.modal.multipleFiles': '已选择 {count} 个文件',
   'snippets.import.modal.parsedSummary': '{files} 个文件，{total} 个脚本，{packages} 个脚本包，{conflicts} 个重复命令。主机绑定会被忽略。',
+  'snippets.import.modal.autoRunDisabled': '此文件中有 {count} 个脚本要求自动运行。导入后会改为手动运行；请检查内容，再到脚本编辑器中重新开启触发方式。',
   'snippets.import.modal.confirm': '确认导入',
   'snippets.import.conflict.skip': '跳过重复项',
   'snippets.import.conflict.overwrite': '覆盖重复项',

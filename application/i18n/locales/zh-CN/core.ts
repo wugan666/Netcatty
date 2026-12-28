@@ -917,6 +917,7 @@ Vaults 标签保持扁平，不使用这块背景。
   'vault.import.toast.completedTitle': '导入完成',
   'vault.import.toast.failedTitle': '导入失败',
   'vault.import.toast.noEntries': '{format} 文件中没有可导入的条目。',
+  'vault.import.localCommands.confirm': '此文件中的部分主机在连接时会在这台电脑上运行命令：\n\n{commands}\n\n仅在信任文件来源时导入。要继续吗？',
   'vault.import.toast.noNewHosts': '从 {format} 没有导入到新的主机。',
   'vault.import.toast.summary': '已导入 {count} 个主机（跳过 {skipped}，重复 {duplicates}）。',
   'vault.import.toast.firstIssue': '首个问题：{issue}',

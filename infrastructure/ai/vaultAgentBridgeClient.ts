@@ -62,6 +62,7 @@ import {
   VAULT_IMPORT_FORMATS,
   type VaultImportFormat,
 } from '../../domain/vaultImport';
+import { skipVaultImportLocalCommandHosts } from '../../domain/vaultImportLocalCommands';
 import { resolveHostAuth } from '../../domain/sshAuth';
 import { netcattyBridge } from '../services/netcattyBridge';
 import {
@@ -1053,10 +1054,10 @@ export async function handleVaultAgentOp(
         ? params.fileName.trim()
         : undefined;
 
-      const importResult = importVaultHostsFromText(resolvedFormat, text, {
+      const importResult = skipVaultImportLocalCommandHosts(importVaultHostsFromText(resolvedFormat, text, {
         fileName,
         existingHosts: deps.getHosts().map(toVaultImportExistingHostRef),
-      });
+      }));
       const previewHosts = importResult.hosts.map((host) => sanitizeHostForAgent(host));
       const merged = applyVaultHostImport(
         deps.getHosts(),

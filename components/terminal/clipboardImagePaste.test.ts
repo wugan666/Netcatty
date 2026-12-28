@@ -23,6 +23,16 @@ test("remote clipboard image path is empty when cwd is unavailable", () => {
   );
 });
 
+test("remote clipboard image path rejects a cwd with control characters", () => {
+  for (const cwd of ["/srv/\x1b[201~\x03id\r", "/srv/a\nb", "/srv/\x9b201~x", "/srv/\x7fx"]) {
+    assert.equal(buildRemoteClipboardImagePath(cwd, "shot.png"), "");
+  }
+  assert.equal(
+    buildRemoteClipboardImagePath("/srv/图片 目录", "shot.png"),
+    "/srv/图片 目录/.netcatty-paste-images/shot.png",
+  );
+});
+
 test("remote paths are quoted for shell-safe insertion", () => {
   assert.equal(
     quoteRemotePathForShell("/srv/app/.netcatty-paste-images/a b's.png"),

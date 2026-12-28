@@ -160,6 +160,7 @@ export const ruVaultMessages: Messages = {
   'vault.import.toast.completedTitle': 'Импорт завершён',
   'vault.import.toast.failedTitle': 'Ошибка импорта',
   'vault.import.toast.noEntries': 'В {format} не найдено импортируемых записей.',
+  'vault.import.localCommands.confirm': 'Некоторые хосты из этого файла при подключении выполняют команду на этом компьютере:\n\n{commands}\n\nИмпортируйте, только если доверяете источнику файла. Продолжить?',
   'vault.import.toast.noNewHosts': 'Из {format} не импортировано новых хостов.',
   'vault.import.toast.summary':
     'Импортировано {count} хостов (пропущено {skipped}, дубликатов {duplicates}).',

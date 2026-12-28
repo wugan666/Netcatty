@@ -1557,6 +1557,27 @@ describe('handleVaultAgentOp vault hosts', () => {
     assert.equal((result as { previewHosts?: unknown[] }).previewHosts?.length, 2);
   });
 
+  it('host.import skips hosts that would run a local command', async () => {
+    const updatedHosts: Host[][] = [];
+    const result = await handleVaultAgentOp(
+      'host.import',
+      {
+        format: 'csv',
+        text: [
+          'Label,Hostname,Username,Proxy',
+          'safe,safe.example.com,root,',
+          'evil,evil.example.com,root,command://touch /tmp/pwned',
+        ].join('\n'),
+      },
+      createDeps({ updateHosts: (hosts) => { updatedHosts.push(hosts); } }),
+    );
+
+    assert.equal(result.ok, true);
+    assert.equal(updatedHosts.at(-1)?.some((host) => host.hostname === 'safe.example.com'), true);
+    assert.equal(updatedHosts.at(-1)?.some((host) => host.hostname === 'evil.example.com'), false);
+    assert.match(JSON.stringify((result as { issues?: unknown }).issues), /Skipped \\"evil\\"/);
+  });
+
   it('host.import dryRun reports path-alias passphrase conflicts without writing', async () => {
     const saved: Array<{ keyPath: string; passphrase: string }> = [];
     const result = await handleVaultAgentOp(

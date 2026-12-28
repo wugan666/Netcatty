@@ -852,6 +852,7 @@ export const ruTerminalMessages: Messages = {
   'snippets.import.modal.downloadExamples': 'Скачать примеры',
   'snippets.import.modal.multipleFiles': 'Выбрано файлов: {count}',
   'snippets.import.modal.parsedSummary': '{files} файл(ов), {total} сниппет(ов), {packages} пакет(ов), повторяющихся команд: {conflicts}. Привязки к хостам игнорируются.',
+  'snippets.import.modal.autoRunDisabled': 'Скриптов с автоматическим запуском в этом файле: {count}. Они импортируются с ручным запуском; проверьте их и снова включите триггер в редакторе скриптов.',
   'snippets.import.modal.confirm': 'Подтвердить импорт',
   'snippets.import.conflict.skip': 'Пропустить повторы',
   'snippets.import.conflict.overwrite': 'Перезаписать повторы',

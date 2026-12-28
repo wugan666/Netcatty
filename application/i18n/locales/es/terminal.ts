@@ -828,6 +828,7 @@ export const esTerminalMessages: Messages = {
   'snippets.import.modal.downloadExamples': 'Descargar ejemplos',
   'snippets.import.modal.multipleFiles': '{count} archivos seleccionados',
   'snippets.import.modal.parsedSummary': '{files} archivo(s), {total} script(s), {packages} paquete(s) de scripts, {conflicts} comando(s) duplicado(s). Las vinculaciones de host se ignoran.',
+  'snippets.import.modal.autoRunDisabled': '{count} script(s) de este archivo piden ejecutarse automáticamente. Se importan en modo manual; revísalos y vuelve a activar el disparador en el editor de scripts.',
   'snippets.import.modal.confirm': 'Confirmar importación',
   'snippets.import.conflict.skip': 'Omitir duplicados',
   'snippets.import.conflict.overwrite': 'Sobrescribir duplicados',

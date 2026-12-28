@@ -805,6 +805,7 @@ export const arTerminalMessages: Messages = {
   "snippets.import.modal.downloadExamples": "تنزيل النماذج",
   "snippets.import.modal.multipleFiles": "تم تحديد {count} من الملفات",
   "snippets.import.modal.parsedSummary": "الملفات: {files}، البرامج النصية: {total}، حزم البرامج النصية: {packages}، الأوامر المكررة: {conflicts}. يتم تجاهل ارتباطات المضيفات.",
+  "snippets.import.modal.autoRunDisabled": "عدد البرامج النصية التي تطلب التشغيل التلقائي في هذا الملف: {count}. سيتم استيرادها بوضع التشغيل اليدوي؛ راجعها ثم أعد تفعيل المشغّل من محرر البرامج النصية.",
   "snippets.import.modal.confirm": "تأكيد الاستيراد",
   "snippets.import.conflict.skip": "تخطي المكررات",
   "snippets.import.conflict.overwrite": "الكتابة فوق المكررات",

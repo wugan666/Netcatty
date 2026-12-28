@@ -112,6 +112,7 @@ export const esVaultMessages: Messages = {
   'vault.import.toast.completedTitle': 'Importación completada',
   'vault.import.toast.failedTitle': 'Importación fallida',
   'vault.import.toast.noEntries': 'No se encontraron entradas importables en {format}.',
+  'vault.import.localCommands.confirm': 'Algunos hosts de este archivo ejecutan un comando en este equipo al conectarse:\n\n{commands}\n\nImporta solo si confías en el origen del archivo. ¿Continuar?',
   'vault.import.toast.noNewHosts': 'No se importaron hosts nuevos desde {format}.',
   'vault.import.toast.summary':
     'Se importaron {count} hosts (omitidos {skipped}, duplicados {duplicates}).',

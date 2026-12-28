@@ -112,6 +112,7 @@ export const enVaultMessages: Messages = {
   'vault.import.toast.completedTitle': 'Import completed',
   'vault.import.toast.failedTitle': 'Import failed',
   'vault.import.toast.noEntries': 'No importable entries found in {format}.',
+  'vault.import.localCommands.confirm': 'Some hosts in this file run a command on this computer when you connect:\n\n{commands}\n\nImport only if you trust where the file came from. Continue?',
   'vault.import.toast.noNewHosts': 'No new hosts imported from {format}.',
   'vault.import.toast.summary':
     'Imported {count} hosts (skipped {skipped}, duplicates {duplicates}).',
