@@ -492,6 +492,18 @@ pub(super) fn attach_snippets_dialogs<V: 'static>(
                                 ],
                             )),
                     )
+                    .when(count_auto_run_snippet_imports(&p.payload) > 0, |this| {
+                        let count = count_auto_run_snippet_imports(&p.payload).to_string();
+                        this.child(
+                            div()
+                                .text_size(px(12.0))
+                                .text_color(fg)
+                                .child(messages.format(
+                                    "snippets.import.modal.autoRunDisabled",
+                                    &[("count", &count)],
+                                )),
+                        )
+                    })
                     .into_any_element()
             } else {
                 div()

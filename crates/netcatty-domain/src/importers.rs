@@ -10,6 +10,8 @@ mod destination;
 pub mod plugin;
 pub use destination::import_group_name;
 mod host_csv;
+mod local_commands;
+pub use local_commands::{describe_local_commands, host_local_command, skip_local_command_hosts};
 pub(crate) use host_csv::host_merge_identity_key;
 mod ssh_export;
 pub mod managed_sources;

@@ -299,6 +299,23 @@ mod tests {
         assert_eq!(overwrite_res.snippets[0].label, "Remote uptime");
         assert_eq!(overwrite_res.snippets[0].targets, Some(vec![]));
 
+        let auto = parse_snippet_import_payload(
+            &serde_json::json!([{
+                "command": "nct.log('x')", "kind": "script", "trigger": "onOutput",
+                "triggerPattern": "ERROR", "targetsAllHosts": true
+            }])
+            .to_string(),
+        )
+        .unwrap();
+        assert_eq!(super::super::count_auto_run_snippet_imports(&auto), 1);
+        assert_eq!(super::super::count_auto_run_snippet_imports(&combined), 0);
+        let auto_res = merge_snippet_import_payload(
+            &existing, &[], &auto, SnippetImportConflictAction::Skip, || "auto".into(),
+        );
+        let imported = auto_res.snippets.last().unwrap();
+        assert_eq!(imported.trigger, Some(DomainTrigger::Manual));
+        assert_eq!(imported.trigger_pattern.as_deref(), Some("ERROR"));
+
         let zip_bytes = build_snippet_import_samples_zip().unwrap();
         let mut archive = zip::ZipArchive::new(std::io::Cursor::new(zip_bytes)).unwrap();
         assert_eq!(archive.len(), 5);

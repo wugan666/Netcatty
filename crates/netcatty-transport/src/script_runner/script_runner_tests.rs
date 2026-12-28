@@ -720,6 +720,28 @@ mod tests {
         assert!(result.logs.iter().any(|entry| entry.message == "advanced match"));
     }
 
+    #[tokio::test]
+    async fn api_function_and_error_constructors_stay_inside_quickjs() {
+        let source = r#"(async () => {
+            const targets = [nct.log, nct.screen.send, console.log];
+            try { await import("node:fs"); throw Error("module loaded"); }
+            catch (error) {
+                if (error.message === "module loaded") throw error;
+                targets.push(error.constructor);
+            }
+            for (const target of targets) {
+                const seen = target.constructor("return typeof process + typeof require")();
+                if (seen !== "undefinedundefined") throw Error("escaped: " + seen);
+            }
+            nct.log("isolated");
+        })();"#;
+        let result = ScriptRunner::default()
+            .start(dummy_request("iso", source), Arc::new(DummyTransport::new("iso")), Arc::new(ScriptOutputBuffer::default()))
+            .unwrap().wait().await;
+        assert_eq!(result.status, ScriptRunStatus::Completed, "{:?}", result.error);
+        assert!(result.logs.iter().any(|entry| entry.message == "isolated"));
+    }
+
     #[test]
     fn output_trigger_uses_ecmascript_backreferences_and_lookaround() {
         let engine = ScriptTriggerEngine::new();

@@ -148,6 +148,7 @@ impl VaultRuntime {
                 importer.import_str(text)?
             }
         };
+        netcatty_domain::importers::skip_local_command_hosts(&mut result);
         if dry_run {
             return Ok(AgentHostImport {
                 added_count: 0,

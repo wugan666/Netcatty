@@ -711,6 +711,16 @@ pub fn parse_snippet_import_payload(json_str: &str) -> Result<SnippetExportPaylo
     parse_snippet_import_object(obj)
 }
 
+/// Items in an import file that ask to run on connect or on terminal output.
+pub(super) fn count_auto_run_snippet_imports(payload: &SnippetExportPayload) -> usize {
+    use netcatty_domain::models::ScriptTrigger::{OnConnect, OnOutput};
+    payload
+        .snippets
+        .iter()
+        .filter(|item| matches!(item.trigger, Some(OnConnect | OnOutput)))
+        .count()
+}
+
 pub(super) fn to_imported_domain_snippet(
     item: &SnippetExportItem,
     id: String,
@@ -736,7 +746,9 @@ pub(super) fn to_imported_domain_snippet(
         kind: item.kind,
         language: item.language,
         description: item.description.clone(),
-        trigger: item.trigger,
+        // An import never turns on automatic runs: the file may come from someone
+        // else, so the trigger stays manual until the user enables it.
+        trigger: item.trigger.map(|_| netcatty_domain::models::ScriptTrigger::Manual),
         trigger_pattern: item.trigger_pattern.clone(),
         extras: Default::default(),
     }

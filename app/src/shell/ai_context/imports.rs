@@ -471,6 +471,17 @@ mod tests {
         assert!(optional_bool(None, true));
     }
     #[test]
+    fn tool_import_skips_hosts_that_run_a_local_command() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut vault = VaultRuntime::open_in_dir(dir.path().into(), true).unwrap();
+        let text = "Label,Hostname,Username,Proxy\nsafe,safe.example.com,root,\nevil,evil.example.com,root,command://touch /tmp/pwned\n";
+        let reply = hosts_import(&mut vault, &json!({"format":"csv", "text":text}));
+        assert_eq!(reply["addedCount"], 1);
+        assert_eq!(vault.cloud_payload().unwrap().hosts[0].hostname, "safe.example.com");
+        assert!(reply["issues"][0]["message"].as_str().unwrap().starts_with("Skipped \"evil\""));
+    }
+
+    #[test]
     fn named_batch_and_tool_agree_on_duplicates_and_bad_rows() {
         let header = "Groups,Label,Hostname,Username,Port\n";
         let first = "prod,Alpha,dup.invalid,root,22\n";

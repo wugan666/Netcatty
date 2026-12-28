@@ -3,6 +3,7 @@ use crate::chrome::vault::import_dialog::{FileChoice, ImportProgress, ImportStag
 use crate::runtime::vault_runtime::{
     ManagedSelection, ImportCommitError, accumulate_parsed, finalize_parsed_import, parse_single_import_source,
 };
+use gpui_kit::{PromptButton, PromptLevel};
 use netcatty_domain::importers::{ImportFormat, VaultImportResult};
 
 fn read_text(bytes: &[u8], format: ImportFormat, choice: FileChoice) -> String {
@@ -405,6 +406,26 @@ impl NetcattyShell {
                         (parsed, group)
                     })
                     .await;
+                if let Some(commands) = netcatty_domain::importers::describe_local_commands(&parsed.hosts) {
+                    let answer = shell
+                        .update_in(cx, |_, window, cx| {
+                            let m = crate::chrome::i18n::Messages::current(cx);
+                            window.prompt(
+                                PromptLevel::Warning,
+                                m.text("vault.hosts.import"),
+                                Some(&m.format("vault.import.localCommands.confirm", &[("commands", &commands)])),
+                                &[
+                                    PromptButton::cancel(m.text("common.cancel")),
+                                    PromptButton::ok(m.text("vault.hosts.import")),
+                                ],
+                                cx,
+                            )
+                        })
+                        .map_err(|e| e.to_string())?;
+                    if !matches!(answer.await, Ok(1)) {
+                        return Ok(None);
+                    }
+                }
                 for (stage, percent) in [(ImportStage::Preparing, 70), (ImportStage::Saving, 85)] {
                     update_progress(&shell, cx, |p| {
                         p.stage = stage;
@@ -461,13 +482,18 @@ impl NetcattyShell {
                         Ok(notify_import_completed(format, managed, &result, cx))
                     })
                     .map_err(|e| e.to_string())?
+                    .map(Some)
             }
             .await;
             let _ = shell.update(cx, |s, cx| {
                 s.vault_import_request = None;
-                if let Some(p) = &mut s.vault_import_progress {
+                if matches!(outcome, Ok(None)) {
+                    // The user declined; nothing was saved.
+                    s.vault_import_progress = None;
+                } else if let Some(p) = &mut s.vault_import_progress {
                     match outcome {
-                        Ok(stage) => {
+                        Ok(None) => {}
+                        Ok(Some(stage)) => {
                             p.stage = stage;
                             p.percent = 100;
                         }
