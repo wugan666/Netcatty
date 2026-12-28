@@ -7,7 +7,7 @@ use netcatty_domain::models::{GroupConfig, Identity};
 fn login_method_menu_reselects_without_overriding_group_and_keeps_inherited_username_when_detaching(
 ) {
     let profile = tempfile::tempdir().unwrap();
-    let (mut app, shell, mut ui) = window(profile.path());
+    let (app, shell, mut ui) = window(profile.path());
     ui.update(|w,cx|{shell.update(cx,|s,cx|{
         let identity: Identity=serde_json::from_value(serde_json::json!({
             "id":"group-user","label":"Lab user","username":"group-account","authMethod":"key","keyId":"lab-key","created":0
@@ -21,6 +21,13 @@ fn login_method_menu_reselects_without_overriding_group_and_keeps_inherited_user
         })).unwrap());
         payload.group_configs.push(GroupConfig{path:"Team".into(),identity_id:Some(identity.id.clone()),..Default::default()});
         payload.identities.push(identity);payload.hosts.push(host);v.replace_payload(payload).unwrap();
+        s.open_edit_host_aside("group-login-method",w,cx);
+        s.aside_label_input.update(cx, |field, cx| field.set_value("Renamed", w, cx));
+        s.save_host_form(cx).unwrap();
+        let saved = s.vault_runtime.as_ref().unwrap().find_domain_host("group-login-method").unwrap();
+        assert_eq!(saved.label, "Renamed");
+        assert_eq!(saved.auth_method, None);
+        assert_eq!(saved.auth_policy_version, None);
         s.open_edit_host_aside("group-login-method",w,cx);cx.notify();
     });w.render_frame(cx)});
     assert_eq!(
@@ -63,6 +70,7 @@ fn login_method_menu_reselects_without_overriding_group_and_keeps_inherited_user
                 .unwrap();
             assert_eq!(saved.username, "group-account");
             assert_eq!(saved.auth_method, Some(HostAuthMethod::Password));
+            assert_eq!(saved.auth_policy_version, Some(1));
             assert_eq!(saved.identity_id.as_deref(), Some(""));
         })
     });
@@ -72,7 +80,7 @@ fn login_method_menu_reselects_without_overriding_group_and_keeps_inherited_user
 #[::core::prelude::v1::test]
 fn saved_host_identity_typing_filters_to_six_and_clear_restores_manual_login() {
     let dir = tempfile::tempdir().unwrap();
-    let (mut app, shell, mut ui) = window(dir.path());
+    let (app, shell, mut ui) = window(dir.path());
     ui.update(|w,cx|{shell.update(cx,|s,cx|{
         let host=Host{id:"identity-window".into(),label:"Choose saved login".into(),hostname:"127.0.0.1".into(),auth_policy_version:Some(1),..Default::default()};
         s.insert_host_in_group(crate::runtime::vault_runtime::domain_host_to_ui(&host),"");

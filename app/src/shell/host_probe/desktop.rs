@@ -5,7 +5,7 @@ use crate::chrome::remote_desktop_pane::known_certs::{
 use netcatty_transport::remote_desktop::probe::{self, ProbeOptions, ProbeProtocol};
 use netcatty_transport::types::{RdpSecurityMode, RemoteDesktopEvent};
 
-pub(super) fn desktop_probe_options(host: &netcatty_domain::models::Host) -> ProbeOptions {
+pub(in crate::shell) fn desktop_probe_options(host: &netcatty_domain::models::Host) -> ProbeOptions {
     let rd = host.rdp_config.as_ref();
     let allow_legacy_tls = rd
         .and_then(|c| c.extras.get("allowLegacyTls"))
@@ -484,7 +484,7 @@ mod tests {
         let pass = std::env::var("NETCATTY_SSH_TEST_PASSWORD").unwrap();
         let target = std::env::var("NETCATTY_VNC_TUNNEL_PROBE_TARGET").unwrap();
         let root = tempfile::tempdir().unwrap();
-        let (mut app, shell, mut ui) = window(root.path());
+        let (app, shell, mut ui) = window(root.path());
         let close_dialog = crate::shell::ui_test_support::connection_action(&mut ui, "common.close");
         ui.update(|w, cx| {
             shell.update(cx, |s, cx| {
@@ -547,7 +547,7 @@ mod tests {
     #[ignore = "requires isolated xrdp and TigerVNC listeners on loopback"]
     fn manual_rdp_and_vnc_probes_show_server_results_without_desktop_credentials() {
         let root = tempfile::tempdir().unwrap();
-        let (mut app, shell, mut ui) = window(root.path());
+        let (app, shell, mut ui) = window(root.path());
         let close_dialog = crate::shell::ui_test_support::connection_action(&mut ui, "common.close");
         let show_logs = crate::shell::ui_test_support::connection_action(&mut ui, "terminal.connection.showLogs");
         let hide_logs = crate::shell::ui_test_support::connection_action(&mut ui, "terminal.connection.hideLogs");
@@ -600,7 +600,11 @@ mod tests {
                 std::thread::sleep(std::time::Duration::from_millis(10));
             }
             let summary = ui.debug_bounds("host-probe-desktop-summary").expect("desktop test report");
-            let connected = ui.debug_bounds("terminal-connection-status-connected").expect("connected indicator");
+            let connected = ui.debug_bounds(if protocol == HostProtocol::Rdp {
+                "host-probe-rdp-negotiated"
+            } else {
+                "terminal-connection-status-connected"
+            }).expect("probe result indicator");
             assert!(summary.bottom() <= connected.top(), "the connected row belongs below the report");
             assert!(ui.debug_bounds("host-probe-desktop-rtt").is_some());
             if protocol == HostProtocol::Vnc {
@@ -732,4 +736,3 @@ mod unit_tests {
         );
     }
 }
-

@@ -661,7 +661,7 @@ impl SettingsWindowView {
                     }
                 }
                 if saved {
-                    view.clear_storage_form(provider_idx, cx);
+                    view.close_provider_dialog(cx);
                     if let Some(key) = match target.as_str() {
                         "webdav" => Some("cloudSync.connect.webdav.success"),
                         "s3" => Some("cloudSync.connect.s3.success"),
@@ -799,6 +799,14 @@ impl SettingsWindowView {
                                 status.push_str(&format!(" · SHA-256 {}…", push_res.content_hash.chars().take(10).collect::<String>()));
                             }
                             view.state.sync_last_status = status;
+                        }
+                        Ok(Ok((Err(netcatty_domain::DomainError::SyncBlocked(reason)), _, _, _)))
+                            if reason == SyncRuntime::WEBDAV_TARGET_APPEARED =>
+                        {
+                            let message = crate::chrome::i18n::Messages::current(cx)
+                                .text("cloudSync.webdav.targetAppeared");
+                            p.last_error = Some(message.into());
+                            view.state.sync_last_status = message.into();
                         }
                         Ok(Ok((Err(err), blocked, _, snapshot))) => {
                             if let Some(finding) = blocked {

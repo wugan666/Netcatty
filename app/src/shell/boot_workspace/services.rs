@@ -6,31 +6,34 @@ impl NetcattyShell {
         all(any(windows, target_os = "linux"), not(feature = "ui-tests"))
     ))]
     pub(crate) fn finish_upgrade(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.vault_runtime.is_none() || self.settings_runtime.is_none() {
-            crate::upgrade_failed();
-        }
-        // For a proven standalone native successor, read and decrypt the
-        // existing portable vault and AI/provider preferences without exporting
-        // or transmitting them. Ordinary startup alone tolerates unavailable
-        // deferred credentials; a health commit must not silently accept that.
-        #[cfg(all(target_os = "macos", not(feature = "ui-tests")))]
-        if self.vault_runtime.as_ref().is_some_and(|vault| !vault.shares_desktop()) {
-            let verified = crate::upgrade_macos::native_successor().unwrap_or(false);
-            if !verified || self.vault_runtime.as_ref().unwrap().cloud_payload().is_err() {
-                eprintln!("Native successor credential validation failed; preserve the protected generation.");
-                crate::upgrade_failed();
-            }
-        }
-        crate::upgrade_startup::commit_or_exit(
-            #[cfg(target_os = "macos")]
-            crate::upgrade_macos::commit_healthy,
-            #[cfg(any(windows, target_os = "linux"))]
-            || netcatty_domain::FileVaultStore::default_isolated()
-                .and_then(|store| store.confirm_desktop_import()).map_err(|e| e.to_string()),
-            crate::upgrade_failed,
-        );
+        if self.vault_runtime.is_none() || self.settings_runtime.is_none() { return; }
+        #[cfg(not(feature = "ui-tests"))]
+        cx.spawn_in(window, async move |owner, cx| {
+            let result = cx.background_executor().spawn(async {
+                crate::upgrade_startup::commit(
+                    #[cfg(target_os = "macos")]
+                    crate::upgrade_macos::commit_healthy,
+                    #[cfg(any(windows, target_os = "linux"))]
+                    || netcatty_domain::FileVaultStore::default_isolated()
+                        .and_then(|store| store.confirm_desktop_import()).map_err(|e| e.to_string()),
+                )
+            }).await;
+            if result.is_err() { crate::upgrade_failed(); }
+            let _ = owner.update_in(cx, |shell, window, cx| shell.start_verified_services(window, cx));
+        }).detach();
         #[cfg(feature = "ui-tests")]
-        crate::upgrade_startup::probe::event("committed");
+        {
+            crate::upgrade_startup::commit_or_exit(crate::upgrade_macos::commit_healthy, crate::upgrade_failed);
+            crate::upgrade_startup::probe::event("committed");
+            self.start_verified_services(window, cx);
+        }
+    }
+
+    #[cfg(any(
+        all(target_os = "macos", not(all(test, feature = "ui-tests"))),
+        all(any(windows, target_os = "linux"), not(feature = "ui-tests"))
+    ))]
+    fn start_verified_services(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.start_window_services(window, cx);
         self.start_saved_forwards(cx);
         if !self.restored_workspaces.is_empty()

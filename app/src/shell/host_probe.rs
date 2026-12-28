@@ -1,5 +1,6 @@
 use super::*;
 mod desktop;
+pub(super) use desktop::desktop_probe_options;
 mod login;
 #[cfg(all(test, feature = "ui-tests"))]
 mod draft_password_tests;
@@ -309,7 +310,7 @@ mod tests {
         let other = TcpListener::bind(("127.0.0.1", 0)).unwrap();
         for listener in [&live, &other] { listener.set_nonblocking(true).unwrap(); }
         let root = tempfile::tempdir().unwrap();
-        let (mut app, shell, mut ui) = window(root.path());
+        let (app, shell, mut ui) = window(root.path());
         let set_host = |s: &mut NetcattyShell, fixture: &TcpListener, label: &str, w: &mut Window, cx: &mut Context<NetcattyShell>| {
             s.open_new_host_aside(HostProtocol::Ssh, w, cx);
             let port = fixture.local_addr().unwrap().port().to_string();
@@ -372,7 +373,7 @@ mod tests {
         let port = fixture.local_addr().unwrap().port().to_string();
         let root =
             std::env::temp_dir().join(format!("netcatty-probe-dialog-{}", uuid::Uuid::new_v4()));
-        let (mut test, shell, mut ui) = window(&root);
+        let (test, shell, mut ui) = window(&root);
         ui.update(|w, cx| {
             shell.update(cx, |s, cx| {
                 s.open_new_host_aside(HostProtocol::Ssh, w, cx);

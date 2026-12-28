@@ -376,7 +376,11 @@ pub(super) fn render_sync_status_and_backups(
         })
         .when(
             any_connected || view.state.sync_webdav_key_pending,
-            |panel| panel.child(setting_card(tokens, vec![status_row])),
+            |panel| {
+                let mut rows = vec![status_row];
+                rows.extend(transfer_rows(view, tokens, ui, cx));
+                panel.child(setting_card(tokens, rows))
+            },
         )
         .child(
             render_local_backups_panel(view, tokens, ui, false, cx).at_setting(
@@ -391,7 +395,6 @@ pub(super) fn render_sync_status_and_backups(
 impl SettingsWindowView {
     pub(crate) fn open_gist_history(
         &mut self,
-        provider_idx: usize,
         config: crate::runtime::sync_runtime::SyncProviderConfig,
         cx: &mut Context<Self>,
     ) {
@@ -402,7 +405,6 @@ impl SettingsWindowView {
         self.state.gist_history = Some(super::super::GistHistoryModalState {
             request_id,
             credential_slot: connection.credential_slot,
-            provider_idx,
             config: config.clone(),
             loading: true,
             revisions: Vec::new(),

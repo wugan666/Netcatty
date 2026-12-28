@@ -18,6 +18,9 @@ impl SyncRuntime {
     // A revision check alone leaves a gap between encryption and the remote write.
     // Never wait on network I/O while holding the sync-state persistence lock.
     pub(super) fn publication_guard(&self) -> Result<File, DomainError> {
+        if self.state.checkpoints_dir.as_os_str().is_empty() {
+            return Err(DomainError::Storage("The vault is unavailable".into()));
+        }
         let file = File::options().read(true).write(true).create(true).truncate(false)
             .open(self.state.checkpoints_dir.join("sync-publication.lock")).map_err(storage)?;
         file.try_lock().map_err(|error| match error {
@@ -30,6 +33,9 @@ impl SyncRuntime {
     }
 
     pub(super) fn state_lock(&self) -> Result<File, DomainError> {
+        if self.state.checkpoints_dir.as_os_str().is_empty() {
+            return Err(DomainError::Storage("The vault is unavailable".into()));
+        }
         fs::create_dir_all(&self.state.checkpoints_dir).map_err(storage)?;
         let file = File::options()
             .read(true)
@@ -236,9 +242,9 @@ impl SyncRuntime {
     }
 }
 
-fn sync_directory(path: &Path) -> Result<(), DomainError> {
+fn sync_directory(_path: &Path) -> Result<(), DomainError> {
     #[cfg(unix)]
-    File::open(path)
+    File::open(_path)
         .and_then(|f| f.sync_all())
         .map_err(storage)?;
     Ok(())

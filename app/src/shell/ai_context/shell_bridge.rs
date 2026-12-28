@@ -162,6 +162,7 @@ pub(crate) fn specs() -> Vec<AiToolSpec> {
 }
 
 impl NetcattyShell {
+    #[cfg(test)]
     pub(crate) fn handle_ai_host_open(&mut self, args: &Value, cx: &mut Context<Self>) -> Value {
         self.open_host_for_chat(args, false, cx)
     }
@@ -239,6 +240,9 @@ impl NetcattyShell {
         else {
             return json!({"ok": false, "error": format!("Host '{host_id}' not found in vault.")});
         };
+        if let Some(reason) = self.host_execution_error("", host_id) {
+            return json!({"ok": false, "error": reason});
+        }
         let ui_host = crate::runtime::vault_runtime::domain_host_to_ui(&domain_host);
         if matches!(ui_host.protocol, HostProtocol::Rdp | HostProtocol::Vnc) {
             return json!({"ok": false, "error": "host_open only supports terminal hosts."});
@@ -868,7 +872,6 @@ mod host_open_tests {
                         Some("popup-1".into()),
                         Some(sid.clone()),
                         tab_id.clone(),
-                        "Popup Host".into(),
                         true,
                         None,
                     )

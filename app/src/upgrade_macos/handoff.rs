@@ -12,16 +12,19 @@ fn id(path: &Path) -> io::Result<String> {
     Ok(format!("{}:{}", m.dev(), m.ino()))
 }
 
+#[cfg(netcatty_recovery)]
 pub(crate) fn record(draft: &Path, app: &Path, next: &Path) -> io::Result<()> {
     record_pair(draft, app, next, false)
 }
 
 // Legacy ShipIt has already replaced the installed bundle. The staged sibling
 // is a verified compatible rescue baseline, not evidence of the overwritten app.
+#[cfg(any(test, netcatty_recovery))]
 pub(crate) fn record_after_replacement(draft: &Path, app: &Path, baseline: &Path) -> io::Result<()> {
     record_pair(draft, app, baseline, true)
 }
 
+#[cfg(any(test, netcatty_recovery))]
 fn record_pair(draft: &Path, app: &Path, next: &Path, swapped: bool) -> io::Result<()> {
     let stage = next.parent().unwrap();
     let name = stage
@@ -105,6 +108,7 @@ fn missing_launcher(app: &Path, fd: Option<i32>) -> io::Result<bool> {
 
 #[path = "manual.rs"]
 pub(crate) mod manual;
+#[cfg(netcatty_recovery)]
 pub(crate) use manual::{fingerprint, record_build};
 
 // Existing native source helpers already publish a swapped handoff and
@@ -132,15 +136,12 @@ pub(super) fn is_native_successor(base: &Path, state: &Path, app: &Path) -> io::
 pub(super) fn before_open(base: &Path) -> Result<(), LaunchFailure> {
     let state = base.join(".netcatty-upgrade");
     let exe = std::env::current_exe()?.canonicalize()?;
-    if !exe.ends_with(install::MAIN) && !state.join("handoff").try_exists()? {
-        return Ok(());
+    if !exe.ends_with(install::MAIN) {
+        // A development build never participates in the installer's file swap.
+        return manual::check_development(&state);
     }
-    let app = exe
-        .ancestors()
-        .nth(3)
-        .filter(|p| p.ends_with("Netcatty.app") && p.join(install::MAIN) == exe)
-        .ok_or_else(|| Error::other("Expected installed GPUI"))?;
-    if !directory(&state)? || !state.join("handoff").try_exists()? {
+    let app = exe.ancestors().nth(3).ok_or(LaunchFailure::Startup)?;
+    if !state.join("handoff").try_exists()? || directory(&state.join("healthy"))? {
         return manual::check(base, app);
     }
     gate(&state, app, || {
@@ -169,7 +170,7 @@ pub(crate) fn gate(
             .map_err(|_| Error::other("Installer still active"))?;
         dispatch()?;
         return Err(Error::other(
-            "Interrupted update: quit for recovery, then reopen Netcatty",
+            "Interrupted update: recovery scheduled on exit",
         ));
     }
     Ok(())

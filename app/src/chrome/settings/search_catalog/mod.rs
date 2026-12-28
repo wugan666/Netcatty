@@ -12,16 +12,11 @@ pub enum SettingsPlatform {
 
 impl SettingsPlatform {
     pub const fn current() -> Self {
-        #[cfg(target_os = "macos")]
-        {
+        if cfg!(target_os = "macos") {
             Self::Mac
-        }
-        #[cfg(target_os = "windows")]
-        {
+        } else if cfg!(windows) {
             Self::Win
-        }
-        #[cfg(not(any(target_os = "macos", target_os = "windows")))]
-        {
+        } else {
             Self::Linux
         }
     }
@@ -74,6 +69,7 @@ fn aliases(id: &str) -> &'static str {
         "sync-local-backups" => {
             "restore backup snapshot 本地备份历史 设备备份 恢复备份 恢复本地备份"
         }
+        "ai-web-search-enable" => "AI 代理",
         "ai-safety-grants" => "permission memory allow rules grants 授权规则 权限记忆 放行规则",
         "appearance-window-background-blur" => "frosted glass vibrancy 毛玻璃 模糊",
         "terminal-normalize-text-on-copy" => "normalize terminal text on copy",

@@ -554,6 +554,18 @@ impl NetcattyShell {
     pub(super) fn start_tab_session(&mut self, tab: &WorkTabItem, _negotiate_drives: bool, cx: &mut Context<Self>) {
         #[cfg(all(target_os = "macos", feature = "ui-tests", not(test)))]
         if crate::upgrade_startup::probe::event("session") { return; }
+        // Mixed workspaces validate each pane independently during restore.
+        if !self.restored_workspaces.contains_key(&tab.id) && tab.kind != WorkTabKind::Log {
+            let id = tab.host_id.as_deref().or_else(|| self.transient_hosts.get(&tab.id).map(|h| h.id.as_str()));
+            if let Some(reason) = id.and_then(|id| self.host_execution_error(&tab.id, id)) {
+                if let Some(item) = self.tabs.iter_mut().find(|item| item.id == tab.id) {
+                    item.status = SessionStatus::Disconnected;
+                }
+                toast_error(reason, None);
+                cx.notify();
+                return;
+            }
+        }
         match tab.kind {
             WorkTabKind::Log => {}
             WorkTabKind::Local | WorkTabKind::Ssh => {
@@ -696,6 +708,7 @@ impl NetcattyShell {
                     use netcatty_domain::models::RdpSecurityMode as SavedSecurity;
                     use netcatty_transport::types::RdpSecurityMode as Security;
                     let r = saved.as_ref().and_then(|h|h.rdp_config.as_ref());
+                    let tls = saved.as_ref().map(super::host_probe::desktop_probe_options).unwrap_or_default();
                     let user=runtime_creds.as_ref().map(|c|c.username.as_str()).unwrap_or(&endpoint.username);
                     let explicit_domain=runtime_creds.as_ref().map(|c|c.domain.as_str()).or(endpoint.domain.as_deref());
                     let (username,domain)=crate::chrome::remote_desktop_pane::split_windows_user_domain(user,explicit_domain);
@@ -705,6 +718,7 @@ impl NetcattyShell {
                         hostname: endpoint.host, port:endpoint.port, username,
                         password, domain: (!domain.is_empty()).then_some(domain),
                         audio_enabled:r.and_then(|r|r.audio_enabled).unwrap_or(true),
+                        color_depth: r.and_then(|r| r.color_depth),
                         security: match r.and_then(|r|r.security_mode) {
                             Some(SavedSecurity::Nla)=>Security::Nla, Some(SavedSecurity::Tls)=>Security::Tls,
                             Some(SavedSecurity::Rdp)=>Security::StandardRdp, _=>Security::Auto,
@@ -712,7 +726,9 @@ impl NetcattyShell {
                         load_balance_info:r.and_then(|r|r.load_balance_info.clone()),
                         alternate_shell:r.and_then(|r|r.alternate_shell.clone()),
                         shell_working_dir:r.and_then(|r|r.shell_working_dir.clone()),
-                        windows_tls: r.is_some_and(|r| r.windows_tls_enabled()),
+                        windows_tls: tls.windows_tls,
+                        allow_legacy_tls: tls.allow_legacy_tls,
+                        prefer_rsa_key_exchange: tls.prefer_rsa_key_exchange,
                         accept_invalid_certs:r.and_then(|r|r.ignore_cert_errors).unwrap_or(false),
                         ..Default::default()
                     };

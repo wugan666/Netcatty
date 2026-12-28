@@ -40,8 +40,8 @@ enum RecoveryStop {
 impl std::fmt::Display for RecoveryStop {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(match self {
-            Self::Restored => "Profiles restored; restart the previous application",
-            Self::AwaitingRollback => "Restore the previous application before retrying",
+            Self::Restored => "Original profiles restored",
+            Self::AwaitingRollback => "Application rollback pending",
         })
     }
 }
@@ -102,6 +102,7 @@ impl StateLock {
         Ok(Self(lock))
     }
 
+    #[cfg(netcatty_recovery)]
     pub(crate) fn sync(&self) -> io::Result<()> {
         self.0.sync_all()
     }
@@ -204,7 +205,7 @@ impl Transaction {
     }
 }
 
-#[cfg(all(test, target_os = "macos"))]
+#[cfg(all(test, netcatty_recovery, target_os = "macos"))]
 pub(crate) fn exercise_candidate(base: &Path, healthy: bool) {
     let tx = Transaction::begin(base.into()).unwrap().unwrap();
     for name in PROFILES {
@@ -219,8 +220,12 @@ pub(crate) fn exercise_candidate(base: &Path, healthy: bool) {
 pub(crate) enum LaunchFailure {
     Startup,
     UnverifiedBuild,
-    ExistingProfiles,
-    BuildMismatch,
+    #[cfg(not(feature = "ui-tests"))]
+    MissingProfile,
+    #[cfg(not(feature = "ui-tests"))]
+    InterruptedRestore,
+    #[cfg(not(feature = "ui-tests"))]
+    Storage,
     Update,
 }
 
@@ -248,7 +253,7 @@ pub(crate) fn is_pending() -> Result<bool, String> {
         .is_some())
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(all(target_os = "macos", not(feature = "ui-tests")))]
 pub(crate) fn native_successor() -> Result<bool, String> {
     let active = ACTIVE.lock().map_err(|_| "Upgrade state unavailable")?;
     let Some(tx) = active.as_ref() else { return Ok(false) };
@@ -269,6 +274,7 @@ pub(crate) fn commit_healthy() -> Result<(), String> {
     Ok(())
 }
 
+#[cfg(any(test, netcatty_recovery))]
 /// Only the independent launcher calls this, after reaping the candidate.
 /// Hold the profile lock across application replacement as well.
 pub(super) fn after_exit(base: &Path, replace: impl FnOnce() -> io::Result<()>) -> io::Result<()> {

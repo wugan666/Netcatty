@@ -2,6 +2,13 @@ use super::*;
 use crate::runtime::terminal_runtime::SshAttemptEvent;
 
 impl NetcattyShell {
+    pub(super) fn session_execution_error(&self, id: &str, cx: &App) -> Option<&'static str> {
+        let sessions = &self.workspace_controller.sessions;
+        let session = sessions.get_session(id)?;
+        session.read(cx).host_id.as_deref().and_then(|id| self.host_execution_error("", id))
+            .or_else(|| self.ssh_execution_error(sessions.session_launch_spec(id)?.ssh_config()?))
+    }
+
     pub(super) fn saved_ssh_input_compatibility(&self, session_id: &str, cx: &App) -> Option<bool> {
         let session = self.workspace_controller.sessions.get_session(session_id)?;
         let host_id = session.read(cx).host_id.as_deref()?;
@@ -79,6 +86,19 @@ impl NetcattyShell {
                     s.workspace_controller.sessions.stop_automatic_reconnect(cx);
                     return;
                 }
+                if let Some(reason) = s.session_execution_error(&event.id, cx) {
+                    if s.workspace_controller.sessions.is_current_attempt(&event.id, &event.adapter) {
+                        if let Some(session) = s.workspace_controller.sessions.get_session(&event.id) {
+                            session.update(cx, |session, cx| {
+                                session.auto_reconnect_notice = None;
+                                session.last_error = Some(reason.into());
+                                session.push_connection_log(reason);
+                                cx.notify();
+                            });
+                        }
+                    }
+                    return;
+                }
                 let input_compatibility = s.saved_ssh_input_compatibility(&event.id, cx);
                 s.workspace_controller.sessions.retry_if_current(&event, attempt, input_compatibility, cx);
             });
@@ -125,7 +145,7 @@ mod tests {
             ui.run_until_parked();
         };
         let profile = tempfile::tempdir().unwrap();
-        let (mut app, shell, mut main) = window(profile.path());
+        let (app, shell, mut main) = window(profile.path());
         let handle = main.update(|w,cx| shell.update(cx, |s,cx| {
             s.open_settings(w,cx);
             s.settings_window(cx).unwrap()
@@ -194,7 +214,7 @@ mod tests {
     #[::core::prelude::v1::test]
     fn native_local_exit_records_each_attempt_and_click_only_focuses_until_enter() {
         let profile = tempfile::tempdir().unwrap();
-        let (mut app, shell, mut ui) = window(profile.path());
+        let (app, shell, mut ui) = window(profile.path());
         let (id, terminal) = ui.update(|_, cx| shell.update(cx, |s,cx| {
             s.start_local_tab(Some(netcatty_transport::LocalShellInfo {
                 id: "sh".into(), name: "Local shell".into(), path: "/bin/sh".into(),
@@ -326,7 +346,7 @@ mod tests {
     #[ignore = "requires isolated SSH server"]
     fn native_default_ssh_retries_network_loss_excludes_shell_logout_and_cancel() {
         let root = tempfile::tempdir().unwrap();
-        let (mut app, shell, mut ui) = window(root.path());
+        let (app, shell, mut ui) = window(root.path());
         let rt = ui.update(|_, cx| TokioRuntime::handle(cx));
         let listener = rt
             .block_on(tokio::net::TcpListener::bind(("127.0.0.1", 0)))

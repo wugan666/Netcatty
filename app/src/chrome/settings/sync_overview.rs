@@ -1,6 +1,6 @@
 use super::{CloudProviderState, SettingsState, SettingsWindowView, SyncProviderCredentials};
 use crate::chrome::overlays::SyncPopoverSummary;
-use crate::gpui::{App, AppContext, Context, Global};
+use crate::gpui::{App, Context, Global};
 use crate::runtime::sync_runtime::stop;
 use crate::runtime::{
     cloud_connections::{self, Connection},
@@ -208,16 +208,13 @@ impl SettingsWindowView {
                     self.state.sync_blocked_provider_idx = None;
                     self.state.sync_manual_review = None;
                 }
-                let expanded = p.expanded;
                 *p = SettingsState::default().sync_providers.remove(index);
-                p.expanded = expanded;
                 crate::ui_bridge::UiInputRegistry::remove_prefix(self.input_owner,
                     &format!("settings.sync.{}.", p.id),
                     cx,
                 );
                 super::sync_disconnect::completed(&p.name, cx);
                 self.state.sync_last_status = format!("{} · {}",crate::chrome::i18n::Messages::current(cx).text("cloudSync.provider.disconnect.toastTitle"), p.name);
-                self.clear_storage_form(index, cx);
             }
             Err(error) => {
                 p.last_error = Some(error.to_string());

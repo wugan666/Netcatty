@@ -125,11 +125,16 @@ impl VaultRuntime {
                 snapshot.connection_logs = latest.connection_logs;
             }
         }
-        secret_seal::hydrate_snapshot_from_secrets(&*secrets, &mut snapshot);
+        // Shared desktop keys and TOTP are inline, not native secret slots.
+        if !store.shares_desktop() {
+            secret_seal::hydrate_snapshot_from_secrets(&*secrets, &mut snapshot);
+        }
         let snapshot = SharedSnapshot::from(snapshot);
         let mut vault = Self { store, secrets, provider_keys, last_saved: parking_lot::Mutex::new(snapshot.clone()), snapshot };
         // A locked keychain can be retried after the user unlocks it.
-        let _ = vault.finish_host_secret_deletions();
+        if !vault.store.shares_desktop() {
+            let _ = vault.finish_host_secret_deletions();
+        }
         Ok(vault)
     }
 
@@ -452,8 +457,9 @@ impl VaultRuntime {
         let result = self.persist_window(&self.snapshot, false);
         if result.is_err() {
             self.snapshot.payload.omitted_optional_fields = omitted;
-        } else if !self.store.shares_desktop() {
-            secret_seal::project_connection_logs_for_disk(&mut self.snapshot.connection_logs);
+        } else {
+            // persist_window already projected this window's own view.
+            self.snapshot.clone_from(self.last_saved.get_mut());
         }
         result
     }
@@ -827,7 +833,7 @@ impl VaultRuntime {
             });
             if result.is_err() {
                 self.snapshot.payload = previous;
-            } else {
+            } else if !self.store.shares_desktop() {
                 secret_seal::hydrate_snapshot_from_secrets(&*self.secrets, &mut self.snapshot);
                 secret_seal::hydrate_snapshot_from_secrets(&*self.secrets, &mut self.last_saved.lock());
             }

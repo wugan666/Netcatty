@@ -45,13 +45,7 @@ impl Default for SettingsState {
                 app_server_checking: false,
                 app_server_available: false,
             },
-            claude_env: std::collections::BTreeMap::new(),
-            cursor_auth_mode: netcatty_domain::cli_runtime::CursorAuthMode::CliLogin,
-            cursor_api_key: String::new(),
             grok_runtime: "acp".into(),
-            opencode_version: String::new(),
-            codebuddy_internet: String::new(),
-            codebuddy_env: String::new(),
             plugins: Vec::new(),
 
             custom_accent_error: None,
@@ -206,7 +200,6 @@ impl Default for SettingsState {
             ai_providers: Vec::new(),
             ai_editing_provider_id: None,
             ai_provider_editor_open: false,
-            ai_provider_editor_type: "OpenAI Compatible",
             ai_provider_editor_error: None,
             ai_external_agents: default_external_agents(),
             ai_agent_probe_generation: 0,
@@ -282,6 +275,7 @@ impl Default for SettingsState {
             sync_browser_oauth: None,
             sync_oauth_attempt_seq: 0,
             storage_draft: Default::default(),
+            sync_provider_dialog: None,
             sync_providers: vec![
                 CloudProviderState {
                     host: Default::default(), plugin: None, missing_slot: None,
@@ -292,7 +286,6 @@ impl Default for SettingsState {
                     account: None,
                     last_error: None,
                     busy: false,
-                    expanded: false,
                     creds: SyncProviderCredentials {
                         github_filename: "netcatty-vault.json".to_string(),
                         ..SyncProviderCredentials::default()
@@ -307,7 +300,6 @@ impl Default for SettingsState {
                     account: None,
                     last_error: None,
                     busy: false,
-                    expanded: false,
                     creds: SyncProviderCredentials {
                         google_folder_or_file: "netcatty-vault.json".to_string(),
                         ..SyncProviderCredentials::default()
@@ -322,7 +314,6 @@ impl Default for SettingsState {
                     account: None,
                     last_error: None,
                     busy: false,
-                    expanded: false,
                     creds: SyncProviderCredentials {
                         onedrive_folder_or_file: "netcatty-vault.json".to_string(),
                         ..SyncProviderCredentials::default()
@@ -337,7 +328,6 @@ impl Default for SettingsState {
                     account: None,
                     last_error: None,
                     busy: false,
-                    expanded: false,
                     creds: SyncProviderCredentials {
                         webdav_path: "/netcatty-vault.json".to_string(),
                         ..SyncProviderCredentials::default()
@@ -352,7 +342,6 @@ impl Default for SettingsState {
                     account: None,
                     last_error: None,
                     busy: false,
-                    expanded: false,
                     creds: SyncProviderCredentials {
                         s3_force_path_style: true,
                         ..SyncProviderCredentials::default()

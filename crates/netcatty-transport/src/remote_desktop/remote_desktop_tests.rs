@@ -40,6 +40,8 @@ mod tests {
                 RDP_PROTO_STANDARD,
             ]
         );
+        assert_eq!(rdp_security_fallback_order(RdpSecurityMode::Nla), vec![RDP_PROTO_HYBRID_NLA]);
+        assert_eq!(rdp_security_fallback_order(RdpSecurityMode::StandardRdp), vec![RDP_PROTO_STANDARD]);
         let cr = build_x224_connection_request(RDP_PROTO_TLS, "admin");
         assert_eq!(cr[0], 0x03);
         assert_eq!(cr[5], 0xE0);
@@ -232,7 +234,7 @@ mod tests {
         assert_eq!(frame.width, 4);
         assert_eq!(frame.height, 4);
         assert_eq!(&frame.pixels[..4], &[0x11, 0x22, 0x33, 0xFF]);
-        session.close().await;
+        session.close().await.unwrap();
         server.await.unwrap();
     }
 }

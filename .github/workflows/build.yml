@@ -34,11 +34,11 @@ on:
         type: boolean
         description: Build only a signed and notarized ARM64 legacy migration ZIP for an isolated Electron update test, not a Release
         default: false
+  # Refresh the shared dependency and media caches within their 7-day lifetime.
+  schedule:
+    - cron: '17 19 * * 1,4'
   push:
-    branches: [main]
-    tags: ['v[0-9]+.[0-9]+.[0-9]+']
-  pull_request:
-    paths: ['.github/workflows/build.yml', 'scripts/packaging/**', 'scripts/stage-native-app.py', 'scripts/prepare-*.py', 'Cargo.toml']
+    tags: ['v[0-9]+.[0-9]+.[0-9]+', 'v[0-9]+.[0-9]+.[0-9]+-rc.[0-9]+']
 permissions:
   contents: read
 concurrency:
@@ -46,10 +46,20 @@ concurrency:
   cancel-in-progress: ${{ github.ref_type != 'tag' && !inputs.retry_publish_run }}
 jobs:
   select-targets:
-    if: "!inputs.retry_publish_run"
+    if: "!inputs.retry_publish_run && (github.event_name != 'schedule' || github.repository == 'binaricat/Netcatty')"
     runs-on: ubuntu-24.04
     outputs:
       release: ${{ steps.guard.outputs.release }}
+      dependency_key: ${{ steps.deps.outputs.key }}
+      write_r2: ${{ github.repository == 'binaricat/Netcatty' && github.ref == 'refs/heads/main' && !inputs.sign_mac && !inputs.lab_successor && !inputs.native_successor_lab_source }}
+      # Only trusted, unsigned build inputs may populate shared caches.
+      write_cache: >-
+        ${{ github.repository == 'binaricat/Netcatty' &&
+            !inputs.lab_successor && !inputs.native_successor_lab_source &&
+            ((github.event_name == 'schedule' && github.ref == 'refs/heads/main') ||
+             (github.event_name == 'workflow_dispatch' &&
+              (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/migration/gpui-desktop'))) }}
+      artifact_suffix: ${{ steps.guard.outputs.artifact_suffix }}
       matrix: ${{ steps.targets.outputs.matrix }}
       intel: ${{ steps.targets.outputs.intel }}
       other: ${{ steps.targets.outputs.other }}
@@ -57,18 +67,25 @@ jobs:
       - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
+      - id: deps
+        run: |
+          key=$(python3 scripts/packaging/dependency_key.py)
+          echo "key=$key" >> "$GITHUB_OUTPUT"
       - id: guard
         if: github.ref_type == 'tag'
-        name: Require a stable version on the official main branch
+        name: Require a stable or RC version on the official main branch
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           [[ "$GITHUB_EVENT_NAME" == push && "$GITHUB_ACTOR" == binaricat && "$GITHUB_REPOSITORY" == binaricat/Netcatty ]]
-          [[ "$GITHUB_REF_NAME" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
+          [[ "$GITHUB_TRIGGERING_ACTOR" == binaricat && "$GITHUB_REF" == "refs/tags/$GITHUB_REF_NAME" ]]
           [[ "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" == "$GITHUB_SHA" ]]
           [[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" ]]
-          [[ "$GITHUB_REF_NAME" == "v$(python3 -c 'import tomllib;print(tomllib.load(open("Cargo.toml","rb"))["workspace"]["package"]["version"])')" ]]
+          latest=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
+          channel=$(python3 scripts/packaging/release.py --channel "$GITHUB_REF_NAME" "$latest")
+          echo "artifact_suffix=${channel/stable/release}" >> "$GITHUB_OUTPUT"
+          [[ "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$GITHUB_REF_NAME" --jq .object.sha)" == "$GITHUB_SHA" ]]
           test -s ".github/release-notes/$GITHUB_REF_NAME.md"
           echo 'release=true' >> "$GITHUB_OUTPUT"
       - id: targets
@@ -90,6 +107,7 @@ jobs:
       fail-fast: false
       matrix: ${{ fromJSON(needs.select-targets.outputs.matrix) }}
     env:
+      CARGO_BUILD_WARNINGS: deny
       CMAKE_POLICY_VERSION_MINIMUM: '3.5'
       CARGO_PROFILE_RELEASE_LTO: 'off'
       CARGO_PROFILE_RELEASE_CODEGEN_UNITS: '16'
@@ -100,13 +118,8 @@ jobs:
       RUST_TOOLCHAIN: '1.100.1'
       NATIVE_SUCCESSOR_LAB_SOURCE: ${{ inputs.native_successor_lab_source || false }}
       SIGNED_ZIP_ONLY_TEST: ${{ inputs.signed_zip_only_test || false }}
-      # Native build archives are large (~1–1.5 GiB per architecture). PR
-      # merge-ref caches are isolated and duplicate the real packaging cache;
-      # cache only trusted long-lived refs to avoid evicting their warm entries.
-      WRITE_BUILD_CACHE: ${{ !inputs.lab_successor && !inputs.native_successor_lab_source && github.repository == 'binaricat/Netcatty' && ((github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_dispatch' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/migration/gpui-desktop'))) }}
-      # Small separately verified recording tools may still be cached by the
-      # migration PR; the large Rust compilation output may not.
-      WRITE_MEDIA_CACHE: ${{ !inputs.lab_successor && !inputs.native_successor_lab_source && github.repository == 'binaricat/Netcatty' && ((github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_dispatch' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/migration/gpui-desktop')) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'migration/gpui-desktop')) }}
+      # Never save release builds or credentials to shared caches.
+      WRITE_CACHE: ${{ needs.select-targets.outputs.write_cache }}
     defaults:
       run:
         shell: bash
@@ -121,7 +134,16 @@ jobs:
         with:
           node-version: 24
       - if: runner.os == 'Linux'
-        run: bash scripts/packaging/linux-deps.sh
+        run: |
+          case "$TARGET_ID:$RUNNER_ARCH:$(uname -m)" in
+            linux-x64:X64:x86_64|linux-arm64:ARM64:aarch64) ;;
+            *) echo 'Linux package requires a matching native runner' >&2; exit 1 ;;
+          esac
+          bash scripts/packaging/linux-deps.sh
+          sudo apt-get install -y cpio
+          docker build -t netcatty-builder:el8 - < scripts/packaging/linux-builder.Dockerfile
+          test "$(bash scripts/packaging/linux-builder.sh uname -m)" = "$(uname -m)"
+          echo 'LINUX_ABI=el8-' >> "$GITHUB_ENV"
       - if: runner.os == 'macOS'
         run: |
           command -v nasm || brew install nasm
@@ -142,8 +164,10 @@ jobs:
           path: |
             resources/media
             target/media-tools/*/recording-tools-source.tar
-          key: media-v1-${{ matrix.target }}-${{ hashFiles('scripts/prepare-recording-tools.py') }}
-      - if: steps.media.outputs.cache-hit != 'true' && runner.os != 'Windows'
+          key: media-v1-${{ env.LINUX_ABI }}${{ matrix.target }}-${{ hashFiles('scripts/prepare-recording-tools.py') }}
+      - if: steps.media.outputs.cache-hit != 'true' && runner.os == 'Linux'
+        run: bash scripts/packaging/linux-builder.sh python3.11 scripts/prepare-recording-tools.py --resources resources
+      - if: steps.media.outputs.cache-hit != 'true' && runner.os == 'macOS'
         run: python3 scripts/prepare-recording-tools.py --resources resources
       - if: steps.media.outputs.cache-hit != 'true' && runner.os == 'Windows'
         shell: pwsh
@@ -154,7 +178,7 @@ jobs:
       - if: failure()
         run: tail -n 30 target/media-tools/*/*.log || true
       - name: Save verified recording tools cache on long-lived refs
-        if: success() && env.WRITE_MEDIA_CACHE == 'true' && steps.media.outputs.cache-hit != 'true'
+        if: success() && env.WRITE_CACHE == 'true' && steps.media.outputs.cache-hit != 'true'
         uses: actions/cache/save@v6.1.0
         with:
           path: |
@@ -166,14 +190,19 @@ jobs:
         id: native-cache
         with:
           path: |
-            ~/.cargo/registry
-            target/release
-          key: native-v2-${{ matrix.target }}-rust-${{ env.RUST_TOOLCHAIN }}-${{ hashFiles('Cargo.lock', '**/Cargo.toml', '.cargo/config.toml') }}
+            ~/.cargo/registry/cache
+            target/release/build
+            !target/release/build/netcatty-*
+          key: native-v3-${{ env.LINUX_ABI }}${{ matrix.target }}-rust-${{ env.RUST_TOOLCHAIN }}-${{ needs.select-targets.outputs.dependency_key }}
           restore-keys: |
-            native-v2-${{ matrix.target }}-rust-${{ env.RUST_TOOLCHAIN }}-
-            native-v1-${{ matrix.target }}-
+            native-v3-${{ env.LINUX_ABI }}${{ matrix.target }}-rust-${{ env.RUST_TOOLCHAIN }}-
+            native-v2-${{ env.LINUX_ABI }}${{ matrix.target }}-rust-${{ env.RUST_TOOLCHAIN }}-
       - name: Compile native desktop
         env:
+          SCCACHE_ENDPOINT: ${{ secrets.SCCACHE_R2_ENDPOINT }}
+          SCCACHE_S3_RW_MODE: ${{ needs.select-targets.outputs.write_r2 == 'true' && 'READ_WRITE' || 'READ_ONLY' }}
+          SCCACHE_R2_ID: ${{ needs.select-targets.outputs.write_r2 == 'true' && secrets.SCCACHE_R2_WRITE_ACCESS_KEY_ID || secrets.SCCACHE_R2_READ_ACCESS_KEY_ID }}
+          SCCACHE_R2_SECRET: ${{ needs.select-targets.outputs.write_r2 == 'true' && secrets.SCCACHE_R2_WRITE_SECRET_ACCESS_KEY || secrets.SCCACHE_R2_READ_SECRET_ACCESS_KEY }}
           VITE_SYNC_GITHUB_CLIENT_ID: ${{ needs.select-targets.outputs.release == 'true' && secrets.VITE_SYNC_GITHUB_CLIENT_ID || '' }}
           VITE_SYNC_GOOGLE_CLIENT_ID: ${{ needs.select-targets.outputs.release == 'true' && secrets.VITE_SYNC_GOOGLE_CLIENT_ID || '' }}
           VITE_SYNC_GOOGLE_CLIENT_SECRET: ${{ needs.select-targets.outputs.release == 'true' && secrets.VITE_SYNC_GOOGLE_CLIENT_SECRET || '' }}
@@ -186,13 +215,28 @@ jobs:
           extra=()
           if [[ "$NATIVE_SUCCESSOR_LAB_SOURCE" == true ]]; then extra+=(--features native-successor-lab); fi
           if [[ "$RELEASE_BUILD" != true ]]; then extra+=(--timings); fi
-          cargo "+$RUST_TOOLCHAIN" build --locked --release -p netcatty-gpui --bin netcatty-gpui "${extra[@]}"
+          compiler=(python3 scripts/packaging/r2_cache.py cargo "+$RUST_TOOLCHAIN")
+          if [[ "$RUNNER_OS" == Linux ]]; then compiler=(bash scripts/packaging/linux-builder.sh cargo); fi
+          "${compiler[@]}" build --locked --release -p netcatty-gpui --bin netcatty-gpui "${extra[@]}"
+      - name: Summarize compiler cache
+        if: always()
+        continue-on-error: true
+        run: python3 scripts/packaging/r2_cache.py --summary
+      - name: Save compiler access times
+        if: always() && hashFiles('target/sccache-usage.json') != ''
+        continue-on-error: true
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: sccache-usage-${{ matrix.target }}-${{ github.run_attempt }}
+          path: target/sccache-usage.json
+          retention-days: 30
       - name: Compile independent macOS recovery launcher
         if: runner.os == 'macOS'
         run: |
           extra=()
           if [[ "$RELEASE_BUILD" != true ]]; then extra+=(--timings); fi
           cargo "+$RUST_TOOLCHAIN" build --locked --release -p netcatty-macos-recovery --bin macos_recovery "${extra[@]}"
+          cargo "+$RUST_TOOLCHAIN" test --locked --release -p netcatty-macos-recovery --bin macos_recovery protected_upgrade_orders_signed_bundle_versions
       - name: Upload non-release Cargo timing reports
         if: success() && env.RELEASE_BUILD != 'true'
         uses: actions/upload-artifact@v7.0.2
@@ -205,12 +249,13 @@ jobs:
       # cache dist/, signed executables, certificates, or release artifacts.
       # Cargo still validates inputs and rebuilds on every run.
       - name: Save native dependency and compilation cache on long-lived refs
-        if: success() && env.WRITE_BUILD_CACHE == 'true' && steps.native-cache.outputs.cache-hit != 'true'
+        if: success() && env.WRITE_CACHE == 'true' && steps.native-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v6.1.0
         with:
           path: |
-            ~/.cargo/registry
-            target/release
+            ~/.cargo/registry/cache
+            target/release/build
+            !target/release/build/netcatty-*
           key: ${{ steps.native-cache.outputs.cache-primary-key }}
       - name: Stage and verify
         run: |
@@ -240,6 +285,19 @@ jobs:
           bash scripts/packaging/mac.sh "${args[@]}"
       - if: runner.os == 'Linux'
         run: bash scripts/packaging/linux.sh
+      - name: Verify native RPM entry and loader on glibc 2.28
+        if: runner.os == 'Linux'
+        run: |
+          docker run --rm -v "$PWD/dist:/packages:ro" almalinux:8@sha256:768bedc30fe0a536adb0a65d2eddb7caad364e514fbddd0ae9e026975f590342 bash -eu -c '
+            dnf install -y --setopt=install_weak_deps=False /packages/*.rpm
+            test "$(getconf GNU_LIBC_VERSION)" = "glibc 2.28"
+            test "$(readlink -f /usr/bin/netcatty)" = /usr/lib/netcatty/netcatty
+            export LD_BIND_NOW=1
+            PATH="" /usr/bin/netcatty --check-bundled-assets
+            for tool in /usr/lib/netcatty/resources/media/*/ff{mpeg,probe,play}; do
+              PATH="" "$tool" -version >/dev/null
+            done
+          '
       - name: Verify installation without Linux build dependencies
         if: runner.os == 'Linux'
         run: |
@@ -262,17 +320,15 @@ jobs:
           cd dist
           ls Netcatty-*
           python3 -c 'import glob,hashlib; [print(hashlib.file_digest(open(f,"rb"),"sha256").hexdigest(), " " + f) for f in sorted(glob.glob("Netcatty-*") + glob.glob("latest*.yml") + ["recording-tools-source.tar"])]' > SHA256SUMS
-      # A PR should verify packaging without distributing a preview build.
-      - if: github.event_name != 'pull_request'
-        uses: actions/upload-artifact@v7.0.2
+      - uses: actions/upload-artifact@v7.0.2
         with:
-          name: netcatty-${{ matrix.target }}-${{ env.RELEASE_BUILD == 'true' && 'release' || inputs.native_successor_lab_source && 'native-successor-lab-source' || inputs.lab_successor && 'native-successor-lab-destination' || inputs.signed_zip_only_test && 'signed-zip-only-lab' || runner.os == 'macOS' && inputs.sign_mac && 'developer-id' || 'preview' }}
+          name: netcatty-${{ matrix.target }}-${{ needs.select-targets.outputs.artifact_suffix || inputs.native_successor_lab_source && 'native-successor-lab-source' || inputs.lab_successor && 'native-successor-lab-destination' || inputs.signed_zip_only_test && 'signed-zip-only-lab' || runner.os == 'macOS' && inputs.sign_mac && 'developer-id' || 'preview' }}
           path: |
             dist/
             !dist/windows-upgrade-candidate/**
           if-no-files-found: error
           retention-days: 14
-      - if: runner.os == 'Windows' && github.event_name != 'pull_request' && env.RELEASE_BUILD != 'true'
+      - if: runner.os == 'Windows' && env.RELEASE_BUILD != 'true'
         uses: actions/upload-artifact@v7.0.2
         with:
           name: netcatty-win32-x64-${{ inputs.lab_successor && 'native-successor-direct-unsigned-lab' || 'direct-upgrade-unsigned-lab' }}
@@ -292,6 +348,7 @@ jobs:
     outputs:
       artifact-id: ${{ steps.handoff.outputs.artifact-id }}
     env:
+      CARGO_BUILD_WARNINGS: deny
       CMAKE_POLICY_VERSION_MINIMUM: '3.5'
       CARGO_PROFILE_RELEASE_LTO: 'off'
       CARGO_PROFILE_RELEASE_CODEGEN_UNITS: '16'
@@ -314,7 +371,7 @@ jobs:
           sysctl hw.logicalcpu hw.memsize
           command -v nasm || brew install nasm
           rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal --target x86_64-apple-darwin
-      # The native matrix no longer selects Intel. Let its native-v2-darwin-x64
+      # The native matrix no longer selects Intel. Let its native-v3-darwin-x64
       # entry expire without restoring or refreshing it. Never save release builds.
       - id: intel-key
         continue-on-error: true
@@ -323,7 +380,7 @@ jobs:
           (github.ref == 'refs/heads/main' || env.RELEASE_BUILD == 'true') &&
           !inputs.lab_successor && !inputs.native_successor_lab_source
         env:
-          INPUTS_HASH: ${{ hashFiles('Cargo.lock', '**/Cargo.toml', '.cargo/config.toml') }}
+          INPUTS_HASH: ${{ needs.select-targets.outputs.dependency_key }}
         run: |
           set -euo pipefail
           test -n "$INPUTS_HASH"
@@ -348,6 +405,10 @@ jobs:
           fi
       - name: Compile Intel desktop on Apple Silicon
         env:
+          SCCACHE_ENDPOINT: ${{ secrets.SCCACHE_R2_ENDPOINT }}
+          SCCACHE_S3_RW_MODE: ${{ needs.select-targets.outputs.write_r2 == 'true' && 'READ_WRITE' || 'READ_ONLY' }}
+          SCCACHE_R2_ID: ${{ needs.select-targets.outputs.write_r2 == 'true' && secrets.SCCACHE_R2_WRITE_ACCESS_KEY_ID || secrets.SCCACHE_R2_READ_ACCESS_KEY_ID }}
+          SCCACHE_R2_SECRET: ${{ needs.select-targets.outputs.write_r2 == 'true' && secrets.SCCACHE_R2_WRITE_SECRET_ACCESS_KEY || secrets.SCCACHE_R2_READ_SECRET_ACCESS_KEY }}
           VITE_SYNC_GITHUB_CLIENT_ID: ${{ needs.select-targets.outputs.release == 'true' && secrets.VITE_SYNC_GITHUB_CLIENT_ID || '' }}
           VITE_SYNC_GOOGLE_CLIENT_ID: ${{ needs.select-targets.outputs.release == 'true' && secrets.VITE_SYNC_GOOGLE_CLIENT_ID || '' }}
           VITE_SYNC_GOOGLE_CLIENT_SECRET: ${{ needs.select-targets.outputs.release == 'true' && secrets.VITE_SYNC_GOOGLE_CLIENT_SECRET || '' }}
@@ -357,10 +418,22 @@ jobs:
           if [[ "$RELEASE_BUILD" == true ]]; then
             : "${VITE_SYNC_GITHUB_CLIENT_ID:?}" "${VITE_SYNC_GOOGLE_CLIENT_ID:?}" "${VITE_SYNC_GOOGLE_CLIENT_SECRET:?}" "${VITE_SYNC_ONEDRIVE_CLIENT_ID:?}"
           fi
-          extra=()
-          if [[ "$NATIVE_SUCCESSOR_LAB_SOURCE" == true ]]; then extra+=(--features native-successor-lab); fi
-          if [[ "$RELEASE_BUILD" != true ]]; then extra+=(--timings); fi
-          cargo "+$RUST_TOOLCHAIN" build --locked --release --target x86_64-apple-darwin -p netcatty-gpui --bin netcatty-gpui "${extra[@]}"
+          args=(build --locked --release --target x86_64-apple-darwin -p netcatty-gpui --bin netcatty-gpui)
+          if [[ "$NATIVE_SUCCESSOR_LAB_SOURCE" == true ]]; then args+=(--features native-successor-lab); fi
+          if [[ "$RELEASE_BUILD" != true ]]; then args+=(--timings); fi
+          python3 scripts/packaging/r2_cache.py cargo "+$RUST_TOOLCHAIN" "${args[@]}"
+      - name: Summarize compiler cache
+        if: always()
+        continue-on-error: true
+        run: python3 scripts/packaging/r2_cache.py --summary
+      - name: Save compiler access times
+        if: always() && hashFiles('target/sccache-usage.json') != ''
+        continue-on-error: true
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: sccache-usage-darwin-x64-${{ github.run_attempt }}
+          path: target/sccache-usage.json
+          retention-days: 30
       - name: Compile Intel recovery launcher on Apple Silicon
         run: |
           extra=()
@@ -389,7 +462,7 @@ jobs:
       - name: Stage Intel dependency cache
         id: snapshot
         if: >-
-          github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+          (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' &&
           env.RELEASE_BUILD != 'true' && steps.intel-key.outputs.key != '' &&
           steps.intel-cache.outputs.cache-hit != 'true'
         continue-on-error: true
@@ -406,6 +479,7 @@ jobs:
     runs-on: macos-15-intel
     timeout-minutes: 150
     env:
+      CARGO_BUILD_WARNINGS: deny
       CMAKE_POLICY_VERSION_MINIMUM: '3.5'
       CARGO_PROFILE_RELEASE_LTO: 'off'
       CARGO_PROFILE_RELEASE_CODEGEN_UNITS: '16'
@@ -416,7 +490,7 @@ jobs:
       RUST_TOOLCHAIN: '1.100.1'
       NATIVE_SUCCESSOR_LAB_SOURCE: ${{ inputs.native_successor_lab_source || false }}
       SIGNED_ZIP_ONLY_TEST: ${{ inputs.signed_zip_only_test || false }}
-      WRITE_MEDIA_CACHE: ${{ !inputs.lab_successor && !inputs.native_successor_lab_source && github.repository == 'binaricat/Netcatty' && ((github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_dispatch' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/migration/gpui-desktop')) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'migration/gpui-desktop')) }}
+      WRITE_CACHE: ${{ needs.select-targets.outputs.write_cache }}
     defaults:
       run:
         shell: bash
@@ -451,7 +525,7 @@ jobs:
       - if: failure()
         run: tail -n 30 target/media-tools/*/*.log || true
       - name: Save verified recording tools cache on long-lived refs
-        if: success() && env.WRITE_MEDIA_CACHE == 'true' && steps.media.outputs.cache-hit != 'true'
+        if: success() && env.WRITE_CACHE == 'true' && steps.media.outputs.cache-hit != 'true'
         uses: actions/cache/save@v6.1.0
         with:
           path: |
@@ -498,7 +572,7 @@ jobs:
         run: |
           work=$(mktemp -d)
           trap 'rm -rf "$work"' EXIT
-          version=$(plutil -extract CFBundleShortVersionString raw -o - stage/Netcatty.app/Contents/Info.plist)
+          version=$(plutil -extract NetcattyVersion raw -o - stage/Netcatty.app/Contents/Info.plist)
           ditto -xk "dist/Netcatty-$version-mac-x64.zip" "$work"
           app="$work/Netcatty.app"
           codesign --verify --deep --strict "$app"
@@ -510,10 +584,9 @@ jobs:
           cd dist
           ls Netcatty-*
           python3 -c 'import glob,hashlib; [print(hashlib.file_digest(open(f,"rb"),"sha256").hexdigest(), " " + f) for f in sorted(glob.glob("Netcatty-*") + glob.glob("latest*.yml") + ["recording-tools-source.tar"])]' > SHA256SUMS
-      - if: github.event_name != 'pull_request'
-        uses: actions/upload-artifact@v7.0.2
+      - uses: actions/upload-artifact@v7.0.2
         with:
-          name: netcatty-darwin-x64-${{ env.RELEASE_BUILD == 'true' && 'release' || inputs.native_successor_lab_source && 'native-successor-lab-source' || inputs.lab_successor && 'native-successor-lab-destination' || inputs.signed_zip_only_test && 'signed-zip-only-lab' || inputs.sign_mac && 'developer-id' || 'preview' }}
+          name: netcatty-darwin-x64-${{ needs.select-targets.outputs.artifact_suffix || inputs.native_successor_lab_source && 'native-successor-lab-source' || inputs.lab_successor && 'native-successor-lab-destination' || inputs.signed_zip_only_test && 'signed-zip-only-lab' || inputs.sign_mac && 'developer-id' || 'preview' }}
           path: dist/
           if-no-files-found: error
           retention-days: 14
@@ -534,11 +607,11 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@v8.0.2
         with:
-          name: netcatty-darwin-x64-${{ needs.select-targets.outputs.release == 'true' && 'release' || 'developer-id' }}
+          name: netcatty-darwin-x64-${{ needs.select-targets.outputs.artifact_suffix || 'developer-id' }}
           path: signed/x64
       - uses: actions/download-artifact@v8.0.2
         with:
-          name: netcatty-darwin-arm64-${{ needs.select-targets.outputs.release == 'true' && 'release' || 'developer-id' }}
+          name: netcatty-darwin-arm64-${{ needs.select-targets.outputs.artifact_suffix || 'developer-id' }}
           path: signed/arm64
       - uses: actions/setup-node@v7.2.0
         with:
@@ -546,8 +619,17 @@ jobs:
       - name: Verify legacy metadata generator
         run: python3 -m unittest discover -s scripts/packaging -p test_legacy_mac_metadata.py
       - name: Generate legacy Mac channel candidate
+        id: metadata
         run: |
           version=$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["workspace"]["package"]["version"])')
+          if [[ "$version" == *-rc.* ]]; then
+            for arch in x64 arm64; do
+              python3 scripts/packaging/mac_package_roles.py "signed/$arch/Netcatty-$version-mac-$arch.zip" \
+                "signed/$arch/Netcatty-$version-migration-mac-$arch.zip" "$arch"
+            done
+            echo 'manual_only=true' >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           python3 scripts/packaging/legacy-mac-metadata.py --version "$version" \
             --release-date "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
             --x64 signed/x64 --arm64 signed/arm64 --output dist/latest-mac.yml
@@ -560,6 +642,7 @@ jobs:
           done
           (cd dist && sha256sum latest-mac.yml > SHA256SUMS)
       - uses: actions/upload-artifact@v7.0.2
+        if: steps.metadata.outputs.manual_only != 'true'
         with:
           name: netcatty-legacy-mac-metadata
           path: |
@@ -572,6 +655,10 @@ jobs:
     needs: select-targets
     if: needs.select-targets.outputs.release == 'true'
     uses: ./.github/workflows/test.yml
+    secrets:
+      SCCACHE_R2_ENDPOINT: ${{ secrets.SCCACHE_R2_ENDPOINT }}
+      SCCACHE_R2_READ_ACCESS_KEY_ID: ${{ secrets.SCCACHE_R2_READ_ACCESS_KEY_ID }}
+      SCCACHE_R2_READ_SECRET_ACCESS_KEY: ${{ secrets.SCCACHE_R2_READ_SECRET_ACCESS_KEY }}
 
   publish:
     concurrency: publish-stable
@@ -592,13 +679,13 @@ jobs:
         run: |
           node .github/scripts/generate-release-note.js
           python3 scripts/packaging/release.py
-      - name: Verify the draft before making it the latest release
+      - name: Verify and publish the draft on its tag channel
         env:
           GH_TOKEN: ${{ github.token }}
         run: bash scripts/packaging/publish.sh
 
   retry-publish:
-    if: github.event_name == 'workflow_dispatch' && inputs.retry_publish_run && github.ref == 'refs/heads/main' && github.repository == 'binaricat/Netcatty' && github.actor == 'binaricat'
+    if: github.event_name == 'workflow_dispatch' && inputs.retry_publish_run && github.ref == 'refs/heads/main' && github.repository == 'binaricat/Netcatty' && github.actor == 'binaricat' && github.triggering_actor == 'binaricat'
     concurrency: publish-stable
     runs-on: ubuntu-24.04
     permissions:
@@ -631,8 +718,9 @@ jobs:
           TAG: ${{ steps.source.outputs.tag }}
         run: |
           GITHUB_REF_NAME="$TAG" node .github/scripts/generate-release-note.js
-          python3 scripts/packaging/release.py
-      - name: Verify the draft before making it the latest release
+          python3 ../scripts/packaging/release.py --channel "$TAG"
+          python3 ../scripts/packaging/release.py
+      - name: Verify and publish the draft on its tag channel
         working-directory: tagged
         env:
           GH_TOKEN: ${{ github.token }}

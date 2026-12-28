@@ -208,6 +208,9 @@ impl NetcattyShell {
         mut form: TerminalLoginSelection,
         cx: &mut Context<Self>,
     ) -> Result<Option<SshLogin>, String> {
+        if let Some(reason) = self.session_execution_error(&form.session_id, cx) {
+            return Err(reason.into());
+        }
         let (credential,selected_identity)=self.resolve_ssh_login_material(&mut form)?;
         if form.remember {
             let session = self
@@ -269,6 +272,10 @@ impl NetcattyShell {
             let id = form.session_id;
             cx.defer(move |cx| {
                 let _ = shell.update(cx, |s, cx| {
+                    if let Some(reason) = s.session_execution_error(&id, cx) {
+                        toast_error(reason, None);
+                        return false;
+                    }
                     s.workspace_controller.sessions.reconnect_session(&id, cx)
                 });
             });
@@ -305,7 +312,7 @@ mod tests {
     #[ignore = "requires the local isolated SSH fixture and its generated test key"]
     fn native_ssh_save_changed_username_password_saved_identity_and_key_then_reopen() {
         let profile = tempfile::tempdir().unwrap();
-        let (mut app, shell, mut ui) = window(profile.path());
+        let (app, shell, mut ui) = window(profile.path());
         let password = std::env::var("NETCATTY_SSH_TEST_PASSWORD").unwrap();
         let add = crate::shell::ui_test_support::connection_action(&mut ui, "terminal.hostKey.addAndContinue");
         let key_file = std::env::var_os("NETCATTY_SSH_TEST_KEY")

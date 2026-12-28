@@ -54,6 +54,17 @@ impl NetcattyShell {
             }
             _ => None,
         };
+        // The transfer runtime can reuse either live endpoint without invoking
+        // the dedicated resume opener. Check both identities before handing off.
+        if let SftpAction::ResumeTransfer(id) | SftpAction::RetryTransfer(id) | SftpAction::RestartFailedFile(id) = &action {
+            if let Some(row) = self.sftp_state.transfers.iter().find(|row| &row.id == id) {
+                let endpoints = [row.details.source_host_id.as_deref(), row.details.target_host_id.as_deref()];
+                if let Some(reason) = endpoints.into_iter().flatten().find_map(|id| self.host_execution_error("", id)) {
+                    toast_error(reason, None);
+                    return;
+                }
+            }
+        }
         // Pressing Done or clicking outside can unmount the input before its blur event.
         if matches!(&action, SftpAction::ClosePopover | SftpAction::TogglePopover(_)
             | SftpAction::BookmarkMenu(BookmarkMenu::Browse))
@@ -356,6 +367,12 @@ impl NetcattyShell {
                 let source = self.sftp_state.pane(*side).tabs.iter()
                     .find(|t| t.id == *tab_id && t.can_duplicate());
                 if let Some(tab) = source.filter(|t| !t.is_local) {
+                    if let Some(reason) = tab.host_id.as_deref().and_then(|id| self.host_execution_error("", id))
+                        .or_else(|| tab.browse_source.as_ref().and_then(|src| self.ssh_execution_error(&src.config)))
+                    {
+                        toast_error(reason, None);
+                        return;
+                    }
                     duplicate_remote_user = tab.host_id.as_deref()
                         .and_then(|id| self.find_host_with_group(id))
                         .filter(|(host, _)| {
@@ -624,6 +641,11 @@ impl NetcattyShell {
             RemoteDesktopAction::PointerEvent { x, y, buttons } => {
                 crate::chrome::remote_desktop_pane::remember_pointer(&session_id, x, y, cx);
                 ctrl.queue_input(&session_id, DesktopInput::Pointer(x, y, buttons));
+            }
+            RemoteDesktopAction::LockKeys { caps, num, scroll } => {
+                if !read_only && tab.kind == WorkTabKind::Rdp {
+                    ctrl.queue_input(&session_id, DesktopInput::LockKeys { caps, num, scroll });
+                }
             }
             RemoteDesktopAction::KeyPress { keysym, pressed } => {
                 if pressed && read_only {return;}

@@ -10,7 +10,7 @@ mod external_editor;
 mod explorer;
 #[cfg(target_os = "linux")]
 mod linux_prompt;
-#[cfg(all(target_os = "linux", not(feature = "ui-tests")))]
+#[cfg(all(any(windows, target_os = "linux"), not(feature = "ui-tests")))]
 mod locked_import;
 #[cfg(target_os = "linux")]
 mod linux_ssh;
@@ -19,7 +19,7 @@ mod mac_fonts;
 #[cfg(all(target_os = "macos", any(test, not(feature = "ui-tests"))))]
 mod mac_vault_choice;
 mod main_window;
-#[cfg(all(any(windows, target_os = "linux"), not(feature = "ui-tests")))]
+#[cfg(all(any(windows, target_os = "linux", target_os = "macos"), not(feature = "ui-tests")))]
 mod migration_recovery;
 mod model;
 mod runtime;
@@ -37,25 +37,6 @@ fn upgrade_pending() -> bool {
     upgrade_startup::pending()
 }
 
-#[cfg(all(windows, not(feature = "ui-tests")))]
-fn upgrade_failed() -> ! {
-    rfd::MessageDialog::new().set_title("Netcatty")
-        .set_description("Close both apps and retry. If import still fails, keep the entire netcatty-gpui folder including hidden files. Do not delete the receipt. Open the previous version with the original profile. If you added data in this version, recover it separately before retrying in a fresh folder.\n请关闭两个版本后重试。若仍失败，请完整保留 netcatty-gpui 目录（含隐藏文件），不要删除恢复标记。可用原版本打开原资料；如当前版本有新增数据，请先单独恢复，再用空目录重试。")
-        .set_level(rfd::MessageLevel::Error).show();
-    std::process::exit(1)
-}
-
-#[cfg(all(target_os = "linux", not(feature = "ui-tests")))]
-fn upgrade_failed() -> ! {
-    eprintln!("{}", linux_prompt::UPGRADE_FAILED_MESSAGE);
-    if let Ok(exe) = std::env::current_exe() {
-        let _ = std::process::Command::new(exe)
-            .arg("--linux-upgrade-failed")
-            .status();
-    }
-    std::process::exit(1)
-}
-
 #[cfg(all(target_os = "macos", feature = "ui-tests", not(test)))]
 fn upgrade_failed() -> ! { std::process::exit(1) }
 
@@ -64,19 +45,25 @@ fn launch_failed(reason: upgrade_macos::LaunchFailure) -> ! {
     use upgrade_macos::LaunchFailure;
     let message = match reason {
         LaunchFailure::Startup =>
-            "Netcatty could not check the app or its local files. Check that you can access the app and save files in Application Support, then try again.\n\nNetcatty 无法检查应用或本地文件。请确认你能访问应用并在「应用程序支持」文件夹中保存文件，然后重试。",
+            "Netcatty could not access its application files.\n\nNetcatty 无法访问本机应用文件。",
         LaunchFailure::UnverifiedBuild =>
-            "Netcatty could not verify this copy as an official release. Please use an official download. For local testing, use the development launcher.\n\n无法确认这份 Netcatty 来自官方。请使用官方下载的版本。本地测试请通过开发启动器运行。",
-        LaunchFailure::ExistingProfiles =>
-            "Netcatty found existing data and stopped before opening it. Open the version you used previously. To upgrade, use Check for Updates in that version.\n\n检测到已有的 Netcatty 资料，本次启动已停止，未打开这些资料。请打开之前使用的版本。如需升级，请在原版本中选择「检查更新」。",
-        LaunchFailure::BuildMismatch =>
-            "Netcatty could not match this copy to the one previously verified on this Mac. Keep your data folders and open the original copy.\n\n无法确认这份 Netcatty 与本机之前验证过的版本一致。请保留资料文件夹，并打开原来的应用。",
+            "Netcatty could not verify this copy as an official release. Please use an official download.\n\n无法确认这份 Netcatty 来自官方。请使用官方下载的版本。",
+        LaunchFailure::MissingProfile => crate::mac_vault_choice::MISSING,
+        LaunchFailure::InterruptedRestore =>
+            "The previous vault restore was interrupted. Netcatty has preserved the original data.\n\n上次恢复资料库时意外中断。Netcatty 已保留原资料。",
+        LaunchFailure::Storage =>
+            "Netcatty could not open the local vault or settings. No empty vault was substituted.\n\nNetcatty 无法读取本地资料库或设置，未用空资料库替换原资料。",
         LaunchFailure::Update => upgrade_failed(),
     };
     show_startup_error(message)
 }
 
-#[cfg(all(target_os = "macos", not(feature = "ui-tests")))]
+#[cfg(all(any(windows, target_os = "linux"), not(feature = "ui-tests")))]
+fn profile_failed() -> ! {
+    show_startup_error("Netcatty could not open the local vault or settings.\n\nNetcatty 无法读取本地资料库或设置。")
+}
+
+#[cfg(not(feature = "ui-tests"))]
 fn show_startup_error(message: &str) -> ! {
     rfd::MessageDialog::new().set_title("Netcatty")
         .set_description(message)
@@ -84,9 +71,9 @@ fn show_startup_error(message: &str) -> ! {
     std::process::exit(1)
 }
 
-#[cfg(all(target_os = "macos", not(feature = "ui-tests")))]
+#[cfg(not(feature = "ui-tests"))]
 fn upgrade_failed() -> ! {
-    show_startup_error("Netcatty could not complete the update. Quit Netcatty and use the saved recovery launcher before retrying. If the updater was interrupted before a recovery launcher was created, or the app was manually replaced, keep both profile folders and all hidden recovery files. Obtain the exact previous signed version from an official source (Electron 1.2.4 if that was your previous version). Do not downgrade a healthy GPUI installation or delete the transaction directory.\n更新未完成，请退出 Netcatty 并使用已保存的恢复启动器后再重试。若更新在创建恢复启动器前中断，或手动覆盖了程序，请保留两个资料目录及所有隐藏恢复文件，从官方渠道获取原签名版本（若此前为 Electron 1.2.4，请获取 1.2.4）。勿降级已健康安装的 GPUI，也勿删除更新事务目录。")
+    show_startup_error("The update was interrupted. Netcatty has stopped to allow recovery. Keep the application and its recovery files.\n\n更新中断，Netcatty 已停止本次启动以便恢复。请保留应用和恢复文件。")
 }
 
 use gpui_kit::*;
@@ -113,7 +100,7 @@ pub(crate) fn trim_allocator_heap() {
 }
 
 /// Return unused pages once GPUI has dropped closed views and windows.
-pub(crate) fn schedule_allocator_trim(cx: &App) {
+pub(crate) fn schedule_allocator_trim(_cx: &App) {
     trim_allocator_heap();
     #[cfg(target_os = "macos")]
     {
@@ -122,8 +109,8 @@ pub(crate) fn schedule_allocator_trim(cx: &App) {
         use std::sync::atomic::{AtomicBool, Ordering};
         static SCHEDULED: AtomicBool = AtomicBool::new(false);
         if !SCHEDULED.swap(true, Ordering::Relaxed) {
-            let timer = cx.background_executor().timer(std::time::Duration::from_millis(750));
-            cx.background_executor().spawn(async move {
+            let timer = _cx.background_executor().timer(std::time::Duration::from_millis(750));
+            _cx.background_executor().spawn(async move {
                 timer.await;
                 SCHEDULED.store(false, Ordering::Relaxed);
                 unsafe extern "C" {
@@ -136,8 +123,8 @@ pub(crate) fn schedule_allocator_trim(cx: &App) {
     }
     #[cfg(all(target_os = "linux", target_env = "gnu"))]
     {
-        let timer = cx.background_executor().timer(std::time::Duration::from_millis(150));
-        cx.background_executor()
+        let timer = _cx.background_executor().timer(std::time::Duration::from_millis(150));
+        _cx.background_executor()
             .spawn(async move {
                 timer.await;
                 trim_allocator_heap();
@@ -238,31 +225,6 @@ fn main() {
         eprintln!("Vault export not confirmed. Keep both profiles. Close both apps, unlock Netcatty and the original keyring, and check for unsupported data or an existing ~/Netcatty-Electron-Export. Nothing will be overwritten.");
         std::process::exit(1);
     }
-    #[cfg(all(target_os = "linux", not(feature = "ui-tests")))]
-    if let Some(mode) = std::env::args_os().nth(1).and_then(|v| v.into_string().ok()) {
-        if mode == "--linux-upgrade-failed" && std::env::args_os().len() == 2 {
-            configure_linux_allocator();
-            gpui_kit::application().with_assets(AppAssets).run(|cx| {
-                gpui_kit::init(cx);
-                linux_prompt::init(cx);
-                linux_prompt::import_failed(linux_prompt::UPGRADE_FAILED_MESSAGE, cx);
-            });
-            std::process::exit(1);
-        }
-        if mode == "--linux-confirm-forwards" && std::env::args_os().len() == 3 {
-            let count = std::env::args().nth(2).and_then(|s| s.parse::<usize>().ok()).unwrap_or(0);
-            if count == 0 {
-                std::process::exit(2);
-            }
-            configure_linux_allocator();
-            gpui_kit::application().with_assets(AppAssets).run(move |cx| {
-                gpui_kit::init(cx);
-                linux_prompt::init(cx);
-                linux_prompt::confirm_forwards(count, cx);
-            });
-            std::process::exit(2);
-        }
-    }
     #[cfg(all(target_os = "macos", feature = "ui-tests", not(test)))]
     if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--upgrade-window-probe")) {
         return upgrade_startup::probe::run();
@@ -314,15 +276,6 @@ fn main() {
     }
     #[cfg(windows)]
     let explorer = explorer::start();
-    #[cfg(all(target_os = "macos", not(feature = "ui-tests")))]
-    upgrade_startup::begin_or_exit(
-        || {
-            upgrade_macos::recover_before_open().unwrap_or_else(|reason| launch_failed(reason));
-            Ok(())
-        },
-        upgrade_macos::is_pending,
-        upgrade_failed,
-    );
     #[cfg(all(target_os = "macos", not(feature = "ui-tests")))]
     runtime::app_update::register_installer(|path, version, sha256| {
         let prepared = upgrade_macos::install::prepare(path, version, sha256)?;
@@ -377,31 +330,31 @@ fn main() {
             cx.set_global(assets::MacFallbackFonts::default());
             register_startup_fonts(cx);
 
-            #[cfg(all(target_os = "macos", not(feature = "ui-tests")))]
-            if let Err(message) = open_desktop_profile() {
-                rfd::MessageDialog::new().set_title("Netcatty")
-                    .set_description(message)
-                    .set_level(rfd::MessageLevel::Error).show();
-                std::process::exit(1);
-            }
             // The normal shell creates settings, vault data and runtime services.
             // Keep that entire continuation behind the first-run transaction gate.
-            let continue_boot = move |from_recovery: bool, cx: &mut App| {
-                let start_hidden = start_hidden && !from_recovery;
+            let continue_boot = move |existing: Option<MainWindow>, pass: Option<zeroize::Zeroizing<String>>, cx: &mut App| {
+                let resumed = existing.is_some();
+                let start_hidden = start_hidden && !resumed && pass.is_none();
                 #[cfg(windows)]
                 if let Some(launch) = &explorer { launch.init(cx); }
-                let appearance = init_appearance(cx);
-                let (main, shell) = open_main_window(appearance, start_hidden, cx)
-                    .unwrap_or_else(|_| {
-                        #[cfg(all(any(target_os = "macos", windows, target_os = "linux"), not(feature = "ui-tests")))]
-                        if upgrade_pending() { upgrade_failed(); }
-                        panic!("Failed to open Netcatty window")
-                    });
+                let (main, shell) = if let Some((main, shell)) = existing {
+                    if main.update(cx, |_, window, cx| {
+                        shell.update(cx, |shell, cx| shell.attach_profile(window, cx));
+                    }).is_err() { return; }
+                    (main, shell)
+                } else {
+                    open_main_window(init_appearance(cx), start_hidden, cx).expect("Failed to open Netcatty window")
+                };
                 #[cfg(all(any(target_os = "macos", windows, target_os = "linux"), not(feature = "ui-tests")))]
                 if upgrade_pending() {
-                    main.update(cx, |_, window, cx| {
+                    let _ = main.update(cx, |_, window, cx| {
                         shell.update(cx, |shell, cx| shell.finish_upgrade(window, cx));
-                    }).unwrap_or_else(|_| upgrade_failed());
+                    });
+                }
+                if let Some(pass) = pass {
+                    let _ = main.update(cx, |_, window, cx| {
+                        shell.update(cx, |shell, cx| shell.resume_lock_password(pass, window, cx));
+                    });
                 }
                 #[cfg(target_os = "linux")]
                 let native_links = inbox.map(|inbox| inbox.receive());
@@ -425,7 +378,7 @@ fn main() {
                 }
                 #[cfg(windows)]
                 if let Some(launch) = explorer { launch.listen(&shell, cx); }
-                NetcattyShell::schedule_startup_landing(&shell, startup_request, cx);
+                NetcattyShell::schedule_startup_landing(&shell, startup_request || resumed, cx);
                 crate::shell::tray::install(main, shell, cx);
                 if start_hidden {
                     crate::shell::auto_launch::ensure_recoverable(cx);
@@ -441,20 +394,21 @@ fn main() {
                         .detach();
                 }
             };
-            #[cfg(all(any(windows, target_os = "linux"), not(feature = "ui-tests")))]
+            #[cfg(all(any(windows, target_os = "linux", target_os = "macos"), not(feature = "ui-tests")))]
             migration_recovery::start(continue_boot, cx);
-            #[cfg(not(all(any(windows, target_os = "linux"), not(feature = "ui-tests"))))]
-            continue_boot(false, cx);
+            #[cfg(not(all(any(windows, target_os = "linux", target_os = "macos"), not(feature = "ui-tests"))))]
+            continue_boot(None, None, cx);
         });
 }
 
 // Reopen uses the same window, storage, session restore and startup lock as a cold
 // start. Process-wide services (tray, hotkeys, runtime) are installed only once.
+type MainWindow = (AnyWindowHandle, Entity<NetcattyShell>);
 fn open_main_window(
     appearance: Entity<theme::AppearanceStore>,
     start_hidden: bool,
     cx: &mut App,
-) -> anyhow::Result<(AnyWindowHandle, Entity<NetcattyShell>)> {
+) -> anyhow::Result<MainWindow> {
     let window_background = appearance.read(cx).window_background_appearance();
 
     let (mut options, startup) = main_window::options(window_background, cx);
@@ -493,58 +447,4 @@ fn shell_window_options(title: &str, bounds: WindowBounds, minimum: Size<Pixels>
         window_min_size: Some(minimum),
         ..WindowOptions::default()
     }
-}
-
-#[cfg(not(feature = "ui-tests"))]
-const INTERRUPTED_RESTORE: &str = "The last restore was interrupted. Open the previous version, go to Settings → Sync & Cloud → Restore and apply a protective backup. Quit the previous version before retrying.\n上次恢复中断，资料可能不完整。请在原版本的设置 → 同步与云 → 恢复中应用保护备份，退出原版本后重试。";
-
-#[cfg(all(any(target_os = "linux", windows), not(feature = "ui-tests")))]
-const UNSUPPORTED_TOTP_MESSAGE: &str = "This version does not support the TOTP prompt rule. Edit it in the previous version and retry. Your original profile is unchanged.\n此版本不支持该 TOTP 提示规则，请在原版本中修改后重试。原资料未更改。";
-
-#[cfg(all(target_os = "macos", not(feature = "ui-tests")))]
-fn open_desktop_profile() -> Result<(), &'static str> {
-    use netcatty_domain::{DomainError, FileVaultStore};
-    FileVaultStore::connect_installed_desktop(mac_vault_choice::choose_shared).map_err(|error| match error {
-        DomainError::MissingDesktopProfile => mac_vault_choice::MISSING,
-        DomainError::InterruptedVaultApply => INTERRUPTED_RESTORE,
-        DomainError::SecretStore(_) =>
-            "Could not open saved credentials. Check Netcatty’s Keychain access.\n无法读取已保存的凭据，请检查 Netcatty 的钥匙串授权。",
-        _ =>
-            "Could not read the Netcatty profile. If another copy is running, quit it and try again.\n无法读取 Netcatty 本地数据。如果另一个版本正在运行，请先退出再重试。",
-    })?;
-    if upgrade_pending() {
-        let native_successor = upgrade_macos::native_successor()
-            .unwrap_or_else(|_| upgrade_failed());
-        if FileVaultStore::validate_desktop_upgrade(native_successor).is_err() {
-            eprintln!("Upgrade profile validation failed; preserve the protected generation.");
-            upgrade_failed();
-        }
-    }
-    crate::runtime::settings_runtime::SettingsRuntime::open_default()
-        .map(|_| ())
-        .map_err(|_| "Could not read Netcatty settings or app lock.\n无法读取 Netcatty 设置或应用锁配置。")
-}
-
-#[cfg(all(target_os = "linux", not(feature = "ui-tests")))]
-fn confirm_forward_start(count: usize) -> bool {
-    let Ok(exe) = std::env::current_exe() else {
-        return false;
-    };
-    std::process::Command::new(exe)
-        .args(["--linux-confirm-forwards", &count.to_string()])
-        .status()
-        .is_ok_and(|status| status.code() == Some(0))
-}
-
-#[cfg(all(windows, not(feature = "ui-tests")))]
-fn confirm_forward_start(count: usize) -> bool {
-    let message = format!(
-        "Start {count} imported port forwarding rules now and on future launches? They can open SSH connections and listen on network interfaces. Choose No to save the rules with auto-start off.\n是否立即启动并在以后启动时自动运行导入的 {count} 条端口转发规则？这些规则可能连接 SSH 服务器并监听网络端口。选择“否”会保留规则并关闭自动启动。"
-    );
-    rfd::MessageDialog::new()
-        .set_title("Netcatty")
-        .set_description(message)
-        .set_buttons(rfd::MessageButtons::YesNo)
-        .set_level(rfd::MessageLevel::Warning)
-        .show() == rfd::MessageDialogResult::Yes
 }
