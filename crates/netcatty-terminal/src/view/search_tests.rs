@@ -65,7 +65,7 @@ fn search_navigation_refines_current_result_and_consumes_keys() {
         let metrics = *view.read(cx).metrics.lock();
         let first = metrics.cell_bounds(0, 0);
         assert_eq!(first.origin.x - metrics.bounds.origin.x, px(10.));
-        assert_eq!(first.origin.y - metrics.bounds.origin.y, px(8.));
+        assert_eq!(first.origin.y - metrics.bounds.origin.y, px(6.));
         let device_width = metrics.cell_width.as_f32() * w.scale_factor();
         assert_eq!(device_width, device_width.floor());
         let last = metrics.cell_bounds(metrics.cols - 1, metrics.rows - 1);
@@ -238,6 +238,7 @@ fn compact_toolbar_exposes_overflow_and_docks_above_search() {
     let mut ui = VisualTestContext::from_window(handle, &app);
     ui.update(|w, cx| w.render_frame(cx));
     let toggle = "terminal-compact-toggle-compact";
+    let grid = ui.debug_bounds("terminal-grid-compact").unwrap();
     click_selector(&mut ui, toggle);
     assert!(ui.debug_bounds("terminal-toolbar-overflow").is_some());
     ui.simulate_keystrokes("escape");
@@ -254,6 +255,9 @@ fn compact_toolbar_exposes_overflow_and_docks_above_search() {
             .bottom()
             <= search.top()
     );
+    // Neither bar takes rows away from the remote program.
+    assert_eq!(ui.debug_bounds("terminal-grid-compact").unwrap(), grid);
+    assert!(search.bottom() > grid.top() && search.bottom() < grid.bottom());
     ui.simulate_keystrokes("escape");
     ui.update(|w, cx| w.render_frame(cx));
     assert!(ui.debug_bounds(toggle).is_some());
@@ -769,11 +773,11 @@ fn split_progress_refresh_copies_and_pastes_live_match_without_touching_other_pa
     });
     redraw(&mut ui, b"");
     ui.update(|_, cx| {
-        // Opening the shared bar changes the grid height. xterm clears
-        // previously selected cells on that resize in both panes.
+        // The shared bar floats over both panes, so neither grid is resized
+        // and the other pane keeps its selection.
         let peer = &right.read(cx).session.read(cx).engine;
-        assert_ne!(old_rows, peer.dimensions().1);
-        assert!(!peer.has_selection());
+        assert_eq!(old_rows, peer.dimensions().1);
+        assert!(peer.has_selection());
         peer.start_selection(SelectionType::Simple, 0, 0, Side::Left);
         peer.update_selection(3, 0, Side::Right);
     });

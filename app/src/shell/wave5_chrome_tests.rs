@@ -314,3 +314,58 @@ fn stats_follow_session_controls_and_system_shell_has_no_extra_header() {
     assert!(ui.debug_bounds("terminal-toolbar-Sftp").is_some());
     assert!(ui.debug_bounds(stats_id).is_some());
 }
+
+#[cfg(unix)]
+#[::core::prelude::v1::test]
+fn tmux_command_opens_beside_its_terminal_and_focused_terminals_keep_control_chords() {
+    use super::workspace_restore::SessionCommand;
+    let root = tempfile::tempdir().unwrap();
+    let (_app, shell, mut ui) = window(root.path());
+    let source = ui.update(|w, cx| shell.update(cx, |s, cx| {
+        s.on_new_local_shell_action(&NewLocalShellAction, w, cx);
+        s.workspace_controller.focused_session_id(&s.active_tab_id, cx).unwrap()
+    }));
+    super::ui_test_support::wait(&mut ui, "connected", |ui| {
+        ui.read(|cx| shell.read(cx).tabs[0].status == SessionStatus::Connected)
+    });
+    let run = || SessionCommand { command: "echo tab-$((40+2))".into(), title: "tmux: dev:2".into() };
+    let session = ui.update(|w, cx| shell.update(cx, |s, cx| {
+        assert!(!s.open_session_command_tab("missing", run(), w, cx));
+        let first = s.active_tab_id.clone();
+        assert!(s.open_session_command_tab(&source, run(), w, cx));
+        assert_eq!(s.tabs.len(), 2);
+        assert_eq!(s.tabs[0].id, first);
+        assert_eq!((&s.tabs[1].id, s.tabs[1].title.to_string()), (&s.active_tab_id, "tmux: dev:2".to_string()));
+        let id = s.workspace_controller.focused_session_id(&s.active_tab_id, cx).unwrap();
+        s.workspace_controller.sessions.get_session(&id).unwrap()
+    }));
+    super::ui_test_support::wait(&mut ui, "the tab runs its command", |ui| {
+        ui.read(|cx| session.read(cx).screen_snapshot_text(50).lines().any(|line| line.trim() == "tab-42"))
+    });
+
+    // Ctrl+W closes the active tab only while the program does not own the chord.
+    for (on, left) in [(true, 2), (false, 1)] {
+        ui.update(|w, cx| {
+            cx.set_global(netcatty_terminal::input::KeyboardPreferences { windows_keys: on, ..Default::default() });
+            let s = shell.read(cx);
+            let workspace = s.workspace_controller.get_workspace(&s.active_tab_id).unwrap();
+            let pane = workspace.read(cx).panes.values().next().unwrap().read(cx).focus_handle.clone();
+            pane.focus(w, cx);
+            w.render_frame(cx);
+        });
+        ui.simulate_keystrokes("ctrl-w");
+        if on {
+            // Closing is asynchronous, so give a wrong close time to happen.
+            for _ in 0..20 {
+                ui.cx.background_executor.advance_clock(std::time::Duration::from_millis(25));
+                ui.run_until_parked();
+                std::thread::sleep(std::time::Duration::from_millis(20));
+            }
+            assert_eq!(ui.read(|cx| shell.read(cx).tabs.len()), left);
+        } else {
+            super::ui_test_support::wait(&mut ui, "Ctrl+W closes the tab", |ui| {
+                ui.read(|cx| shell.read(cx).tabs.len()) == left
+            });
+        }
+    }
+}

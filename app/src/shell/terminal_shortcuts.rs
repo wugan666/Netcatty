@@ -16,6 +16,12 @@ impl NetcattyShell {
             && self.allows_plugin_shortcuts(w)).then_some(shortcut.as_str())
     }
 
+    fn terminal_has_focus(&self, window: &Window, cx: &App) -> bool {
+        self.workspace_controller.get_workspace(&self.active_tab_id).is_some_and(|workspace| {
+            workspace.read(cx).panes.values().any(|pane| pane.read(cx).focus_handle.is_focused(window))
+        })
+    }
+
     fn allows_plugin_shortcuts(&self, w: &Window) -> bool {
         w.is_window_active() && !w.default_prevented() && self.workbench_unobstructed()
     }
@@ -116,6 +122,13 @@ impl NetcattyShell {
                 }
             }
             let view = shell.read(cx);
+            // Windows Terminal feel: a focused terminal keeps plain Ctrl chords
+            // (Ctrl+W, Ctrl+J, Ctrl+K...) for the remote program.
+            if netcatty_terminal::input::windows_keys::passes_to_terminal(&event.keystroke, cx)
+                && view.terminal_has_focus(window, cx)
+            {
+                return;
+            }
             let Some(bindings) = cx.try_global::<Bindings>() else {
                 return;
             };

@@ -55,6 +55,7 @@ impl SettingsWindowView {
         let normalize_copy = state.terminal_normalize_copy;
         let preserve_selection = state.terminal_preserve_selection;
         let upload_clipboard_image = state.terminal_upload_clipboard_image;
+        let windows_keys = state.terminal_windows_keys;
         let (bracketed,confirm,minimum,scroll_paste)=(state.terminal_bracketed_paste,state.terminal_confirm_paste,state.terminal_minimum_paste_lines,state.terminal_scroll_paste);
         let word_separators = state.terminal_word_separators.clone();
         let right_click_behavior = state.terminal_right_click_behavior.to_string();
@@ -342,6 +343,10 @@ impl SettingsWindowView {
             s.terminal_settings.normalize_text_on_copy = normalize_copy;
             s.terminal_settings.preserve_selection_on_input = preserve_selection;
             s.terminal_settings.auto_upload_clipboard_image_on_paste = upload_clipboard_image;
+            // Keep the platform default until the user changes it.
+            if windows_keys != s.terminal_settings.windows_style_keys() {
+                s.terminal_settings.windows_style_copy_paste = Some(windows_keys);
+            }
             s.terminal_settings.disable_bracketed_paste = !bracketed;
             s.terminal_settings.confirm_before_multiline_paste = confirm;
             s.terminal_settings.multiline_paste_confirm_min_lines = minimum;

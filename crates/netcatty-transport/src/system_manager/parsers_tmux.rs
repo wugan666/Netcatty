@@ -8,6 +8,15 @@ pub fn build_tmux_attach_command(session_name: &str, window_index: Option<u32>) 
     format!("{CLEAR_STARTUP_OUTPUT} exec tmux attach -t {target}")
 }
 
+/// Attach from a regular tab. The login shell stays underneath, so detaching
+/// returns to a prompt. tmux owns the scrollback while attached; without its
+/// mouse mode the wheel has nothing to scroll.
+pub fn build_tmux_tab_command(session_name: &str, window_index: Option<u32>) -> String {
+    let session = sh_quote(session_name);
+    let target = tmux_target(session_name, window_index, None);
+    format!("{CLEAR_STARTUP_OUTPUT} tmux set-option -t {session} mouse on \\; attach -t {target}")
+}
+
 pub fn tmux_target(
     session_name: &str,
     window_index: Option<u32>,

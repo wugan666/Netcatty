@@ -219,9 +219,9 @@ impl TerminalElement {
     /// TerminalView.tsx uses a 4px body inset and 6px of inner left padding.
     /// The normal and search bars occupy 28 and 60px in flow, respectively,
     /// while Electron's resolveTerminalTopOffsets reserves 30 and 64px.
-    pub(crate) fn with_grid_insets(mut self, preview: bool, header: bool, search: bool) -> Self {
+    pub(crate) fn with_grid_insets(mut self, preview: bool, header: bool) -> Self {
         self.history_preview = preview;
-        self.content_inset.y = px(if search { 8. } else if header { 6. } else { 4. });
+        self.content_inset.y = px(if header { 6. } else { 4. });
         self
     }
 

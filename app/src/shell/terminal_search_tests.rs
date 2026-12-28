@@ -221,10 +221,10 @@ fn terminal_search_is_shared_across_live_panes_and_restores_after_restart() {
         assert!(session.read(cx).copy_selection().is_none());
         let other = second.read(cx).session.read(cx);
         assert!(!other.search.open);
-        // Both search bars close. xterm clears even a manual selection when
-        // the sibling grid gains rows, but its text remains selectable.
-        assert!(other.engine.dimensions().1 > rows_with_search);
-        assert!(other.copy_selection().is_none());
+        // Both floating search bars close without resizing the sibling grid,
+        // so its manual selection stays.
+        assert_eq!(other.engine.dimensions().1, rows_with_search);
+        assert!(other.copy_selection().is_some_and(|s| s.contains("SIBLINGMARK")));
         other_session.update(cx, |s, cx| s.select_all(cx));
         assert!(other_session.read(cx).copy_selection()
             .is_some_and(|s| s.contains("SIBLINGMARK")));

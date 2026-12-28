@@ -186,6 +186,15 @@ impl NetcattyShell {
             return;
         }
         let suffix = index.map(|i| format!(":{i}")).unwrap_or_default();
+        // A regular tab shares every shortcut, paste rule and menu with the other
+        // terminals. The popup remains for terminals whose connection cannot be reused.
+        let attach = crate::shell::workspace_restore::SessionCommand {
+            command: netcatty_transport::system_manager::build_tmux_tab_command(name, index),
+            title: format!("tmux: {name}{suffix}"),
+        };
+        if self.open_session_command_tab(&source, attach, window, cx) {
+            return;
+        }
         let label = self
             .active_work_tab()
             .map(|t| t.title.to_string())
@@ -195,9 +204,7 @@ impl NetcattyShell {
         } else {
             format!("{label} · tmux: {name}{suffix}")
         };
-        let quoted = netcatty_transport::system_manager::sh_quote(name);
-        let command =
-            format!("printf '\\033[H\\033[2J\\033[3J'; exec tmux attach -t {quoted}{suffix}");
+        let command = netcatty_transport::system_manager::build_tmux_attach_command(name, index);
         let id = format!("tmux-popup-{}", uuid::Uuid::new_v4());
         let Ok(view) = self
             .workspace_controller

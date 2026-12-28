@@ -66,6 +66,10 @@ impl TerminalView {
 
     fn right_action(&mut self, at: Point<Pixels>, window: &mut Window, cx: &mut Context<Self>) {
         match self.mouse_preferences(cx).right {
+            // Windows Terminal: right-click copies a selection, otherwise it pastes.
+            "paste" if self.history_preview.is_none()
+                && self.session.read(cx).engine.has_selection()
+                && crate::input::windows_keys::enabled(cx) => self.copy_and_dismiss_selection(window, cx),
             "paste" => self.handle_chrome_action(TerminalChromeAction::PasteClipboard, window, cx),
             // useTerminalContextActions.onSelectWord calls xterm.selectAll().
             "select-word" => {

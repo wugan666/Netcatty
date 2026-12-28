@@ -251,8 +251,11 @@ pub struct TerminalSettings {
     // Paste & OSC & scrollback
     #[serde(default)]
     pub disable_bracketed_paste: bool,
-    #[serde(default)]
+    #[serde(default = "default_true")]
     pub auto_upload_clipboard_image_on_paste: bool,
+    /// Windows Terminal key and mouse feel. Unset follows the platform.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub windows_style_copy_paste: Option<bool>,
     #[serde(default)]
     pub confirm_before_multiline_paste: bool,
     #[serde(default = "default_multiline_paste_min_lines", deserialize_with = "terminal_input::read_paste_lines")]
@@ -284,6 +287,11 @@ pub struct TerminalSettings {
 }
 
 impl TerminalSettings {
+    /// An explicit choice wins; otherwise only Windows starts with it enabled.
+    pub fn windows_style_keys(&self) -> bool {
+        self.windows_style_copy_paste.unwrap_or(cfg!(windows))
+    }
+
     pub fn middle_click_action(&self) -> &'static str {
         match self.middle_click_behavior.as_str() {
             "context-menu" => "context-menu",
@@ -358,7 +366,8 @@ impl Default for TerminalSettings {
             show_server_stats: true,
             server_stats_refresh_interval: default_stats_refresh(),
             disable_bracketed_paste: false,
-            auto_upload_clipboard_image_on_paste: false,
+            auto_upload_clipboard_image_on_paste: true,
+            windows_style_copy_paste: None,
             confirm_before_multiline_paste: false,
             multiline_paste_confirm_min_lines: default_multiline_paste_min_lines(),
             clear_wipes_scrollback: true,
@@ -511,6 +520,8 @@ pub struct AppSettings {
     #[serde(default)]
     pub auto_close_on_exit_default_migrated: bool,
     #[serde(default)]
+    pub auto_upload_clipboard_image_default_migrated: bool,
+    #[serde(default)]
     pub terminal_side_panel_auto_open: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub terminal_side_panel_auto_open_tab: Option<String>,
@@ -630,6 +641,7 @@ impl Default for AppSettings {
             terminal_font_size: default_terminal_font_size(),
             terminal_settings: TerminalSettings::default(),
             auto_close_on_exit_default_migrated: true,
+            auto_upload_clipboard_image_default_migrated: true,
             terminal_side_panel_auto_open: false,
             terminal_side_panel_auto_open_tab: None,
             local_shell_side_panel_auto_open: false,
@@ -675,6 +687,16 @@ pub fn reconcile_inbound_auto_close_on_exit(settings: &mut AppSettings) {
         settings.terminal_settings.auto_close_on_exit = false;
     }
     settings.auto_close_on_exit_default_migrated = true;
+}
+
+/// Clipboard image upload used to be opt-in, and every settings write stored that
+/// default as `false`. Turn such a value on once; a later explicit choice is kept.
+/// Only for settings already on this device, never for synced or restored data.
+pub fn migrate_clipboard_image_upload_default(settings: &mut AppSettings) {
+    if !settings.auto_upload_clipboard_image_default_migrated {
+        settings.terminal_settings.auto_upload_clipboard_image_on_paste = true;
+        settings.auto_upload_clipboard_image_default_migrated = true;
+    }
 }
 
 /// Local target before platform shell defaults and home expansion. Older native

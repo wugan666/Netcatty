@@ -14,6 +14,7 @@ mod file_drop;
 mod password_assist;
 pub use password_assist::{PasswordAssistMode, PasswordCredential};
 mod clipboard;
+pub use clipboard::ClipboardImage;
 mod autocomplete;
 use std::ops::Range;
 use std::sync::Arc;
@@ -106,7 +107,7 @@ pub struct TerminalViewCallbacks {
     ) -> Vec<crate::chrome::CanvasMenuAction>>>,
     pub on_font_zoom: Option<std::rc::Rc<dyn Fn(&str, crate::input::font_zoom::Zoom, &mut gpui_kit::App)>>,
     pub on_line_timestamps: Option<std::rc::Rc<dyn Fn(String, bool, &mut gpui_kit::App)>>,
-    pub on_clipboard_image: Option<std::rc::Rc<dyn Fn(&str, Option<gpui_kit::Image>, &mut gpui_kit::App)>>,
+    pub on_clipboard_image: Option<std::rc::Rc<dyn Fn(&str, Option<ClipboardImage>, &mut gpui_kit::App)>>,
     pub on_paste_confirmation:Option<std::rc::Rc<dyn Fn(gpui_kit::WeakEntity<TerminalView>,Option<u64>,&mut gpui_kit::App)>>,
     pub on_broadcast_scope:Option<std::rc::Rc<dyn Fn(&str,BroadcastScope,&mut gpui_kit::App)>>,
     pub on_file_drop: Option<std::rc::Rc<dyn Fn(&str, &[std::path::PathBuf], Option<&'static str>, &mut Window, &mut gpui_kit::App)>>,

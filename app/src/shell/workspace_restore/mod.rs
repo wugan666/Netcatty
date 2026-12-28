@@ -53,6 +53,36 @@ fn snapshot_pane(
     }
 }
 
+/// One command that a new tab runs over an existing session's connection.
+pub(in crate::shell) struct SessionCommand {
+    pub command: String,
+    pub title: String,
+}
+
+impl SessionCommand {
+    fn apply(&self, spec: TerminalLaunchSpec) -> Option<TerminalLaunchSpec> {
+        let mut spec = match spec {
+            TerminalLaunchSpec::Mosh(config) => TerminalLaunchSpec::Ssh(*config.ssh?),
+            TerminalLaunchSpec::EternalTerminal(config) => TerminalLaunchSpec::Ssh(*config.ssh?),
+            other => other,
+        };
+        match &mut spec {
+            TerminalLaunchSpec::Local(config) => config.startup_command = Some(self.command.clone()),
+            TerminalLaunchSpec::Ssh(config) => {
+                config.startup_command = Some(self.command.clone());
+                config.startup_command_is_session_override = true;
+            }
+            _ => return None,
+        }
+        Some(spec)
+    }
+}
+
+/// Whether this launch runs one command instead of a plain login shell. A tab
+/// restored after a restart is a plain shell again, so its host rules apply.
+pub(in crate::shell) fn runs_session_command(spec: &TerminalLaunchSpec) -> bool {
+    matches!(spec, TerminalLaunchSpec::Ssh(config) if config.startup_command_is_session_override)
+}
 
 mod active_tab;
 mod snapshot;

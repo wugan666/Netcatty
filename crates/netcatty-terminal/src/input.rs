@@ -16,6 +16,7 @@ pub mod serial_character;
 pub mod serial_line;
 pub mod shortcut_chord;
 pub mod telnet_local_echo;
+pub mod windows_keys;
 
 use std::ops::Range;
 
@@ -186,6 +187,8 @@ pub struct KeyboardPreferences {
     pub option_arrow_word_jump: bool,
     pub kitty_protocol: bool,
     pub preserve_selection: bool,
+    /// Windows Terminal key and mouse feel (see `windows_keys`).
+    pub windows_keys: bool,
     pub shift_enter: Option<String>,
     pub shift_enter_force_text: bool,
 }
@@ -202,6 +205,7 @@ impl From<&netcatty_domain::models::TerminalSettings> for KeyboardPreferences {
             option_arrow_word_jump: value.option_arrow_word_jump,
             kitty_protocol: value.kitty_keyboard_protocol_enabled,
             preserve_selection: value.preserve_selection_on_input,
+            windows_keys: value.windows_style_keys(),
             shift_enter_force_text: value.shift_enter_force_text,
             shift_enter: value
                 .shift_enter_newline_enabled

@@ -228,6 +228,10 @@ impl TerminalView {
         let bound = bindings
             .filter(|keys| keys.menu_scheme != netcatty_ui::prelude::NcHotkeyScheme::Disabled)
             .and_then(|keys| keys.application_action(shortcut));
+        // Windows Terminal feel: plain Ctrl chords skip application shortcuts.
+        let windows_keys = crate::input::windows_keys::enabled(cx);
+        let pass_chord = windows_keys && crate::input::windows_keys::is_control_chord(&event.keystroke);
+        let bound = bound.filter(|_| !pass_chord);
         // The preview closes on Paste Selection, but the shortcut pastes the text
         // the user selected there before returning to the live buffer.
         // Capture before dismissal also for a rebound Ctrl+C so a visible
@@ -350,7 +354,7 @@ impl TerminalView {
                 return;
             }
         }
-        let zoom = cx.try_global::<crate::input::font_zoom::Bindings>().and_then(|b| b.key(shortcut));
+        let zoom = cx.try_global::<crate::input::font_zoom::Bindings>().and_then(|b| b.key(shortcut)).filter(|_| !pass_chord);
         if !urgent_interrupt && self.dispatch_font_zoom(zoom, cx) {
             window.prevent_default();
             cx.stop_propagation();
@@ -358,6 +362,19 @@ impl TerminalView {
         }
 
         let bound = bound.filter(|_| !urgent_interrupt);
+        if windows_keys && bound.is_none() {
+            use crate::input::windows_keys::Action;
+            if let Some(action) = crate::input::windows_keys::action(&event.keystroke, has_selection) {
+                match action {
+                    Action::Paste => self.handle_chrome_action(TerminalChromeAction::PasteClipboard, window, cx),
+                    Action::Copy => self.copy_and_dismiss_selection(window, cx),
+                    Action::Search => self.request_search_focus(cx),
+                }
+                window.prevent_default();
+                cx.stop_propagation();
+                return;
+            }
+        }
         let action = match bound {
             Some("copy") => {
                 let mods = event.keystroke.modifiers;

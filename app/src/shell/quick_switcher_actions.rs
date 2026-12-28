@@ -420,7 +420,11 @@ impl NetcattyShell {
                 if let (Some(v),Some(id))=(&mut shell.vault_runtime,&host_id){if let Err(error)=v.note_host_connected(id){toast_error(error.to_string(),None);}}
                 if !entity.read(cx).protocol.starts_with("plugin:") {
                     shell.nudge_reconnecting_port_forwards(cx);
-                    shell.run_connect_scripts_for_session(&observed_session, host_id.as_deref(), cx);
+                    // Login automation would type into the command (e.g. tmux) instead of a shell.
+                    if !shell.workspace_controller.sessions.session_launch_spec(&observed_session)
+                        .is_some_and(super::workspace_restore::runs_session_command) {
+                        shell.run_connect_scripts_for_session(&observed_session, host_id.as_deref(), cx);
+                    }
                     shell.maybe_auto_open_side_panel_on_connect(&observed_session, host_id.as_deref(), cx);
                 }
             }

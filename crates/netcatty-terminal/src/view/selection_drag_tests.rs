@@ -516,13 +516,14 @@ fn search_shift_click_then_drag_copies_exact_extension_without_word_snapping() {
             session
                 .read(cx)
                 .engine
-                .feed_bytes(b"first line\r\nabc target xyz");
+                .feed_bytes(b"first line\r\n\n\n\n\n\nabc target xyz");
             w.input("target", cx);
             w.render_frame(cx);
             *view.read(cx).metrics.lock()
         });
         let at = |col| {
-            let mut pos = m.cell_bounds(col, 1).center();
+            // Below the floating search bar.
+            let mut pos = m.cell_bounds(col, 6).center();
             pos.x -= m.cell_width * 0.35;
             pos
         };

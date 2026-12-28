@@ -850,6 +850,10 @@ async fn tmux_env_parsers_socket_fallback_and_mutating_exec_once() {
         build_tmux_attach_command("dev", Some(2)),
         "printf '\\033[H\\033[2J\\033[3J'; exec tmux attach -t 'dev':2"
     );
+    assert_eq!(
+        build_tmux_tab_command("it's", Some(2)),
+        "printf '\\033[H\\033[2J\\033[3J'; tmux set-option -t 'it'\"'\"'s' mouse on \\; attach -t 'it'\"'\"'s':2"
+    );
 
     // Mutating tmux command executes ONCE on silent success
     let kill_count = Arc::new(AtomicUsize::new(0));

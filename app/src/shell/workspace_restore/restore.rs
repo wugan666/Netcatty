@@ -254,7 +254,7 @@ impl NetcattyShell {
                 return;
             }
             let cwd = dirs.remove(&source_id);
-            shell.finish_terminal_copy(&tab, &source_id, action, cwd, from_sidebar, window, cx);
+            shell.finish_terminal_copy(&tab, &source_id, action, cwd, from_sidebar, None, window, cx);
         });
     }
 
@@ -337,6 +337,26 @@ impl NetcattyShell {
         Ok(())
     }
 
+    /// Open a tab beside the active one that reuses `source`'s connection and
+    /// runs one command. Returns `false` when this terminal cannot host it.
+    pub(in crate::shell) fn open_session_command_tab(
+        &mut self,
+        source: &str,
+        run: SessionCommand,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let connected = self.workspace_controller.sessions.get_session(source)
+            .is_some_and(|session| session.read(cx).status == netcatty_terminal::SessionStatus::Connected);
+        let Some(tab) = self.tabs.iter().find(|tab| tab.id == self.active_tab_id).cloned() else {
+            return false;
+        };
+        connected && self.finish_terminal_copy(
+            &tab, source, TerminalCopyAction::Copy, None, false, Some(run), window, cx,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn finish_terminal_copy(
         &mut self,
         tab: &WorkTabItem,
@@ -344,15 +364,20 @@ impl NetcattyShell {
         action: TerminalCopyAction,
         cwd: Option<String>,
         from_sidebar: bool,
+        run: Option<SessionCommand>,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) {
-        let Some(spec) = self.cloned_pane_for_workspace(&tab.id, source_id, action, cx) else {
-            return;
+    ) -> bool {
+        let Some(mut spec) = self.cloned_pane_for_workspace(&tab.id, source_id, action, cx) else {
+            return false;
         };
+        if let Some(run) = &run {
+            let Some(with_command) = run.apply(spec) else { return false };
+            spec = with_command;
+        }
         let cwd = cwd.filter(|_| matches!(spec, TerminalLaunchSpec::Ssh(_) | TerminalLaunchSpec::Local(_)));
         let Some(source) = self.workspace_controller.sessions.get_session(source_id) else {
-            return;
+            return false;
         };
         let source = source.read(cx);
         let id = format!("tab-copy-{}", uuid::Uuid::new_v4());
@@ -365,6 +390,11 @@ impl NetcattyShell {
         pane.tab_id = id.clone();
         pane.title = source.display_title(cx).to_owned();
         pane.last_cwd = None;
+        if let Some(run) = &run {
+            pane.title.clone_from(&run.title);
+            // Reconnecting must repeat the command instead of re-reading the saved host.
+            pane.ssh_transport = None;
+        }
         pane.require_fresh_connection = action == TerminalCopyAction::Duplicate;
         let local = (pane.protocol == "local").then(|| pane.local.clone());
         let mut layout = RestoredWorkspace::from_single_tab(&pane);
@@ -390,7 +420,7 @@ impl NetcattyShell {
             if let Err(error) = self.open_session_peer(copy, layout, spec, connections, cx) {
                 toast_error(error, None);
             }
-            return;
+            return true;
         }
         let Some(view) = self.workspace_controller.open_workspace_layout(
             &id,
@@ -400,7 +430,7 @@ impl NetcattyShell {
             self.current_terminal_theme(cx),
             cx,
         ) else {
-            return;
+            return false;
         };
         if let Some(entity) = self.workspace_controller.sessions.get_session(&sid) {
             self.apply_host_appearance(&entity, host.as_ref(), cx);
@@ -430,6 +460,7 @@ impl NetcattyShell {
         self.observe_terminal_workspace(&id, &view, cx);
         self.select_tab(id, window, cx);
         self.persist_session_tabs(cx);
+        true
     }
 
     pub(in crate::shell) fn mount_restored_terminals(&mut self, cx: &mut Context<Self>) {

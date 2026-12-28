@@ -1209,6 +1209,10 @@ mod search_tests;
 #[path = "paste_tests.rs"]
 mod paste_tests;
 
+#[cfg(all(test, feature = "ui-tests"))]
+#[path = "windows_keys_tests.rs"]
+mod windows_keys_tests;
+
 #[cfg(feature = "ui-tests")]
 #[path = "legacy_keyboard_tests.rs"]
 mod legacy_keyboard_tests;

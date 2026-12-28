@@ -3447,6 +3447,8 @@
   "settings.terminal.behavior.autoCloseOnExit.desc": "允許終端分頁和視窗在工作階段結束後自動關閉。關閉此項後，無論結束結果如何都會保留。",
   "settings.terminal.behavior.autoUploadClipboardImage": "貼上時自動上傳剪貼簿圖片",
   "settings.terminal.behavior.autoUploadClipboardImage.desc": "當剪貼簿包含圖片時，在遠端工作階段中貼上會透過 SFTP 將圖片上傳到遠端目前目錄的 .netcatty-paste-images/ 資料夾，並在終端輸入遠端路徑，而不是貼上文字。",
+  "settings.terminal.behavior.windowsStyleCopyPaste": "Windows 終端機按鍵與滑鼠手感",
+  "settings.terminal.behavior.windowsStyleCopyPaste.desc": "與 Windows 終端機保持一致：Ctrl+V 直接貼上（遠端工作階段中也包含剪貼簿圖片）；選取文字時 Ctrl+C 為複製，未選取時仍是中斷；終端機取得焦點時，Ctrl+字母鍵（Ctrl+W、Ctrl+J、Ctrl+K、Ctrl+B、Ctrl+T、Ctrl+F 等）直接傳送給遠端程式，不再觸發應用程式快速鍵——搜尋請用 Ctrl+Shift+F，其他快速鍵如需在終端機內使用，可在「快速鍵」中改綁為 Ctrl+Shift 組合；右鍵行為設為「貼上」時，右鍵在有選取範圍時複製、沒有時貼上。在 Windows 上預設開啟。",
   "settings.terminal.behavior.bracketedPaste": "括號貼上模式",
   "settings.terminal.behavior.bracketedPaste.desc": "貼上文字時使用轉義序列包裹，以便終端區分貼上和鍵入。如果出現 ^[[200~ 字樣請關閉此選項。",
   "settings.terminal.behavior.clearWipesScrollback": "`clear` 同時清空捲動緩衝",

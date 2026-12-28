@@ -725,6 +725,8 @@
   "settings.terminal.behavior.bracketedPaste.desc": "إحاطة النص الملصق بتسلسلات هروب لكي تميّز shell بين اللصق والإدخال المكتوب. عطّله إذا رأيت بقايا ^[[200~.",
   "settings.terminal.behavior.autoUploadClipboardImage": "رفع صور الحافظة تلقائيًا عند اللصق",
   "settings.terminal.behavior.autoUploadClipboardImage.desc": "عندما تحتوي الحافظة على صورة، يؤدي اللصق في جلسة بعيدة إلى رفعها عبر SFTP إلى .netcatty-paste-images/ ضمن مجلد العمل البعيد وإدراج المسار البعيد بدلًا من لصق النص.",
+  "settings.terminal.behavior.windowsStyleCopyPaste": "Ctrl+C / Ctrl+V بأسلوب Windows",
+  "settings.terminal.behavior.windowsStyleCopyPaste.desc": "كما في Windows Terminal: يلصق Ctrl+V (بما في ذلك صور الحافظة في الجلسات البعيدة) وينسخ Ctrl+C عند وجود نص محدد؛ ومن دون تحديد يظل Ctrl+C يقاطع الأمر. أوقف هذا الخيار لإرسال Ctrl+V كما هو إلى البرنامج البعيد. مفعَّل افتراضيًا على Windows.",
   "settings.terminal.behavior.confirmMultilinePaste": "السؤال قبل لصق عدة أسطر",
   "settings.terminal.behavior.confirmMultilinePaste.desc": "إظهار مربع حوار تأكيد قبل لصق عدة أسطر، يتضمن عدد الأسطر/الأحرف ومعاينة قابلة للتعديل وإجراءات الإرسال / الإرسال سطرًا بسطر / الإلغاء. يحمي واجهات CLI للمبدّلات وجدران الحماية (Cisco IOS و Huawei VRP و H3C Comware) التي لا تدعم اللصق المحاط.",
   "settings.terminal.behavior.confirmMultilinePasteMinLines": "حد التأكيد (بالأسطر)",

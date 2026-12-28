@@ -3447,6 +3447,8 @@
   "settings.terminal.behavior.autoCloseOnExit.desc": "Allow terminal tabs and windows to close automatically after session exit. Turn this off to keep them open after every exit.",
   "settings.terminal.behavior.autoUploadClipboardImage": "Auto-upload clipboard images on paste",
   "settings.terminal.behavior.autoUploadClipboardImage.desc": "When the clipboard holds an image, pasting in a remote session uploads it via SFTP to .netcatty-paste-images/ under the remote working directory and inserts the remote path instead of pasting text.",
+  "settings.terminal.behavior.windowsStyleCopyPaste": "Windows Terminal key and mouse feel",
+  "settings.terminal.behavior.windowsStyleCopyPaste.desc": "Behave like Windows Terminal: Ctrl+V pastes (including clipboard images in remote sessions); Ctrl+C copies while text is selected and otherwise interrupts; with the terminal focused, plain Ctrl+letter keys (Ctrl+W, Ctrl+J, Ctrl+K, Ctrl+B, Ctrl+T, Ctrl+F…) go to the remote program instead of triggering app shortcuts — use Ctrl+Shift+F to search, and rebind other shortcuts to Ctrl+Shift combinations if you need them inside the terminal; with right-click set to Paste, right-click copies a selection and otherwise pastes. On by default on Windows.",
   "settings.terminal.behavior.bracketedPaste": "Bracketed paste mode",
   "settings.terminal.behavior.bracketedPaste.desc": "Wrap pasted text with escape sequences so the shell can distinguish paste from typed input. Disable if you see ^[[200~ artifacts.",
   "settings.terminal.behavior.clearWipesScrollback": "`clear` wipes scrollback",

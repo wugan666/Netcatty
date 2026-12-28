@@ -2,7 +2,56 @@ use super::*;
 use gpui_kit::ClipboardEntry;
 use netcatty_domain::protocol::TerminalDropMode;
 
+const IMAGE_FILE_EXTENSIONS: [&str; 6] = ["png", "jpg", "jpeg", "gif", "webp", "bmp"];
+// Do not read a huge file just because its name looks like an image.
+const MAX_IMAGE_FILE_BYTES: u64 = 50 * 1024 * 1024;
+
+/// An image the user copied, either as pixels or as a file in the file manager.
+#[derive(Clone, Debug)]
+pub enum ClipboardImage {
+    Bitmap(gpui_kit::Image),
+    File(std::path::PathBuf),
+}
+
+impl ClipboardImage {
+    /// The file wins: Windows Explorer can attach a thumbnail bitmap next to it.
+    fn from_entries(entries: &[ClipboardEntry]) -> Option<Self> {
+        entries
+            .iter()
+            .find_map(|entry| match entry {
+                ClipboardEntry::ExternalPaths(paths) => match paths.0.as_slice() {
+                    [path] if image_file(path) => Some(Self::File(path.clone())),
+                    _ => None,
+                },
+                _ => None,
+            })
+            .or_else(|| {
+                entries.iter().find_map(|entry| match entry {
+                    ClipboardEntry::Image(image) => Some(Self::Bitmap(image.clone())),
+                    _ => None,
+                })
+            })
+    }
+}
+
+fn image_file(path: &std::path::Path) -> bool {
+    path.extension()
+        .and_then(|ext| ext.to_str())
+        .is_some_and(|ext| IMAGE_FILE_EXTENSIONS.iter().any(|known| ext.eq_ignore_ascii_case(known)))
+        && path
+            .metadata()
+            .is_ok_and(|file| file.is_file() && (1..=MAX_IMAGE_FILE_BYTES).contains(&file.len()))
+}
+
 impl TerminalView {
+    /// Like Windows Terminal, copying dismisses the selection so the next Ctrl+C
+    /// is an interrupt again.
+    pub(super) fn copy_and_dismiss_selection(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.handle_chrome_action(TerminalChromeAction::CopySelection, window, cx);
+        self.session.read(cx).engine.clear_selection();
+        cx.notify();
+    }
+
     pub(super) fn paste_selection_key(&mut self, preview: Option<String>, cx: &mut Context<Self>) {
         if let Some(text) = preview.or_else(|| self.clipboard_selection(cx)) {
             self.paste_selected_text(&text, true, cx);
@@ -66,23 +115,27 @@ impl TerminalView {
             ClipboardEntry::Image(i) => Some(i),
             _ => None,
         });
+        let text = entries
+            .iter()
+            .filter_map(|entry| match entry {
+                ClipboardEntry::String(s) => Some(s.text.as_str()),
+                _ => None,
+            })
+            .collect::<String>();
+        let blank = text.chars().all(crate::input::clipboard_whitespace);
         let auto_upload = cx
             .try_global::<crate::input::PastePreferences>()
             .is_some_and(|p| p.upload_image);
-        if self.can_upload_clipboard_image(cx) && (force_image || (auto_upload && image.is_some()))
-        {
+        // Office apps, browsers and chat clients put a rendered bitmap next to the
+        // copied text. Text wins, so only an image-only clipboard is uploaded.
+        let upload = (self.can_upload_clipboard_image(cx) && (force_image || (auto_upload && blank)))
+            .then(|| ClipboardImage::from_entries(entries));
+        if let Some(upload) = upload.filter(|found| force_image || found.is_some()) {
             let id = self.session.read(cx).session_id.clone();
             if let Some(send) = &self.callbacks.on_clipboard_image {
-                send(&id, image.cloned(), cx);
+                send(&id, upload, cx);
             }
         } else if !force_image {
-            let text = entries
-                .iter()
-                .filter_map(|entry| match entry {
-                    ClipboardEntry::String(s) => Some(s.text.as_str()),
-                    _ => None,
-                })
-                .collect::<String>();
             let paths = if local {
                 let files = entries.iter().filter_map(|entry| match entry {
                     ClipboardEntry::ExternalPaths(paths) => Some(&paths.0),
@@ -96,7 +149,7 @@ impl TerminalView {
                 self.session.update(cx, |s, cx| {
                     s.paste_clipboard_local_bytes(Bytes::from(paths), cx)
                 });
-            } else if local && image.is_some() && text.chars().all(crate::input::clipboard_whitespace) {
+            } else if local && image.is_some() && blank {
                 self.session.update(cx, |s, cx| {
                     s.paste_clipboard_local_bytes(Bytes::from_static(&[0x16]), cx)
                 });

@@ -300,7 +300,7 @@ impl Render for TerminalView {
             None,
         )
         .with_active_search(if in_preview { None } else { search.active_match().cloned() }, search.paint_origin)
-        .with_grid_insets(in_preview, config.show_host_info_bar && !self.standalone_popup, search.open)
+        .with_grid_insets(in_preview, config.show_host_info_bar && !self.standalone_popup)
         .with_cursor_phase(self.cursor_blink_visible)
         .with_hovered_span(if in_preview { None } else { self.hovered_link })
         .with_paint_input(move |bounds, window, cx| {
@@ -422,11 +422,17 @@ impl Render for TerminalView {
             visible_toolbar.shown.retain(|&i| i != TerminalToolbarItem::Recording);
             visible_toolbar.collapsed.retain(|&i| i != TerminalToolbarItem::Recording);
         }
-        // Searching always docks the controls above the input. The floating
-        // compact toggle must not cover results or the first terminal row.
+        // Search floats over the first rows: a docked bar would shrink the grid
+        // and make a full-screen remote program redraw on every open and close.
+        // The compact controls sit above the input instead of covering it.
+        let mut search_overlay = search.open.then(|| {
+            div().debug_selector(|| "terminal-search-overlay".into())
+                .absolute().top_0().left_0().right_0().flex().flex_col()
+                .occlude().bg(palette.background)
+        });
         if !self.standalone_popup && (config.show_host_info_bar || search.open) {
             self.compact_actions_open = false;
-            root = root.child(render_terminal_topbar(
+            let topbar = render_terminal_topbar(
                 &title,
                 &address,
                 &protocol,
@@ -454,7 +460,11 @@ impl Render for TerminalView {
                 self.header_extras(pane_width, cx),
                 |bar| Self::header_pointer_surface(bar, cx),
                 dispatch_action.clone(),
-            ));
+            );
+            match &mut search_overlay {
+                Some(overlay) if !config.show_host_info_bar => overlay.extend([topbar.into_any_element()]),
+                _ => root = root.child(topbar),
+            }
             if let (Some(card), Some(st)) = (self.active_stats_hover, stats.as_ref()) {
                 if crate::chrome::should_show_inline_server_stats(pane_width, config.show_server_stats) {
                     root = root.child(crate::chrome::render_server_stats_hover_card(
@@ -469,19 +479,18 @@ impl Render for TerminalView {
             }
         }
 
-        // Exact 1:1 inline slim full-width TerminalSearchBar docked directly under topbar (`TerminalSearchBar.tsx`)
-        if let Some(search_inp) = &search_input_opt {
-            root = root.child(render_search_bar(
+        if let (Some(search_inp), Some(overlay)) = (&search_input_opt, &mut search_overlay) {
+            overlay.extend([render_search_bar(
                 &search,
                 search_inp,
                 netcatty_ui::i18n::Messages::current(cx),
                 &chrome_colors,
                 dispatch_action.clone(),
-            ));
+            )]);
         }
 
         if !self.standalone_popup && !in_preview {
-            if let Some(tip) = self.network_device_tip(&chrome_colors, !config.show_host_info_bar && !search.open, cx) {
+            if let Some(tip) = self.network_device_tip(&chrome_colors, !config.show_host_info_bar, cx) {
                 root = root.child(tip);
             }
         }
@@ -539,6 +548,7 @@ impl Render for TerminalView {
         }
         if let Some(menu) = self.password_assist_overlay(focused,&palette,cx) {grid_host=grid_host.child(menu);}
         if let Some(menu)=self.completion_overlay(window,&palette,cx){grid_host=grid_host.child(menu);}
+        grid_host = grid_host.children(search_overlay);
 
         // Floating "Ask AI" selection overlay pill (`TerminalSelectionAIOverlay.tsx`).
         // Search selects its active match just like a pointer selection.

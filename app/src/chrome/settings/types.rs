@@ -566,6 +566,7 @@ pub struct SettingsState {
     pub terminal_normalize_copy: bool,
     pub terminal_preserve_selection: bool,
     pub terminal_upload_clipboard_image: bool,
+    pub terminal_windows_keys: bool,
     pub terminal_bracketed_paste: bool,
     pub terminal_confirm_paste: bool,
     pub terminal_minimum_paste_lines: u32,

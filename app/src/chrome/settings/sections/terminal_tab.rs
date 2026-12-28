@@ -273,6 +273,7 @@ pub(super) fn render_terminal_tab(
                     Row::WordSeparators.render(view, &tokens, cx),
                     Row::Bracketed.render(view, &tokens, cx),
                     Row::UploadImage.render(view, &tokens, cx),
+                    Row::WindowsKeys.render(view, &tokens, cx),
                     Row::ConfirmPaste.render(view, &tokens, cx),
                     Row::PasteMinimum.render(view, &tokens, cx),
                     Row::ShiftEnter.render(view, &tokens, cx),

@@ -6,7 +6,7 @@ fn imported(value: Value, migrated: bool) -> TerminalSettings {
     let raw = value.to_string();
     let mut data = vec![(TERMINAL, raw.as_str())];
     if migrated {
-        data.extend([(EXIT_MIGRATED, "true"), (SHIFT_MIGRATED, "true")]);
+        data.extend([(EXIT_MIGRATED, "true"), (SHIFT_MIGRATED, "true"), (IMAGE_MIGRATED, "true")]);
     }
     super::super::db::install_fixture(&root, &data);
     let mut settings = AppSettings::default();
@@ -63,6 +63,28 @@ fn respects_both_materialized_default_migrations_without_writing_electron() {
         assert!(prefs.auto_close_on_exit);
         assert_eq!(prefs.shift_enter_newline_text, previous);
     }
+}
+
+#[test]
+fn adopts_the_clipboard_image_default_once_and_the_windows_key_choice() {
+    let data = json!({"autoUploadClipboardImageOnPaste":false,"windowsStyleCopyPaste":true});
+    let prefs = imported(data.clone(), false);
+    assert!(prefs.auto_upload_clipboard_image_on_paste);
+    assert_eq!(prefs.windows_style_copy_paste, Some(true));
+    assert!(!imported(data, true).auto_upload_clipboard_image_on_paste);
+}
+
+#[test]
+fn native_settings_adopt_image_upload_once_and_keep_a_later_opt_out() {
+    use crate::models::{migrate_clipboard_image_upload_default, AppSettings};
+    let mut settings: AppSettings =
+        serde_json::from_value(json!({"terminalSettings":{"autoUploadClipboardImageOnPaste":false}})).unwrap();
+    migrate_clipboard_image_upload_default(&mut settings);
+    assert!(settings.terminal_settings.auto_upload_clipboard_image_on_paste);
+    settings.terminal_settings.auto_upload_clipboard_image_on_paste = false;
+    let mut reopened: AppSettings = serde_json::from_value(serde_json::to_value(&settings).unwrap()).unwrap();
+    migrate_clipboard_image_upload_default(&mut reopened);
+    assert!(!reopened.terminal_settings.auto_upload_clipboard_image_on_paste);
 }
 
 #[test]

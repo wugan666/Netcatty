@@ -206,6 +206,7 @@ pub(super) fn hydrate_state_from_runtime(state: &mut SettingsState, sr: &Setting
     state.terminal_normalize_copy = s.terminal_settings.normalize_text_on_copy;
     state.terminal_preserve_selection = s.terminal_settings.preserve_selection_on_input;
     state.terminal_upload_clipboard_image = s.terminal_settings.auto_upload_clipboard_image_on_paste;
+    state.terminal_windows_keys = s.terminal_settings.windows_style_keys();
     state.terminal_bracketed_paste = !s.terminal_settings.disable_bracketed_paste;
     state.terminal_confirm_paste = s.terminal_settings.confirm_before_multiline_paste;
     state.terminal_minimum_paste_lines = s.terminal_settings.multiline_paste_confirm_min_lines.clamp(1,1000);

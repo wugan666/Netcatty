@@ -97,6 +97,7 @@ pub const TERMINAL: &[&str] = &[
     "disableBracketedPaste",
     "clearWipesScrollback",
     "autoUploadClipboardImageOnPaste",
+    "windowsStyleCopyPaste",
     "confirmBeforeMultilinePaste",
     "multilinePasteConfirmMinLines",
     "preserveSelectionOnInput",

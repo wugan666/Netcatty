@@ -51,6 +51,7 @@
     entries_p1::ENTRY_49,
     entries_p1::ENTRY_50,
     entries_p1::ENTRY_51,
+    entries_p1::ENTRY_WINDOWS_KEYS,
     entries_p1::ENTRY_52,
     entries_p1::ENTRY_53,
     entries_p1::ENTRY_54,

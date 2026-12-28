@@ -4,14 +4,45 @@ use netcatty_transport::{
     traits::SftpSession,
     types::SftpEntryKind,
 };
+use netcatty_terminal::view::ClipboardImage;
 use std::io::Cursor;
 
+/// PNG for copied pixels; a copied file keeps its own bytes and extension.
+fn encode_image(image: ClipboardImage) -> anyhow::Result<(Vec<u8>, String)> {
+    match image {
+        ClipboardImage::Bitmap(image) => {
+            let mut output = Cursor::new(Vec::new());
+            image::load_from_memory(&image.bytes)?
+                .write_to(&mut output, image::ImageFormat::Png)?;
+            Ok((output.into_inner(), "png".into()))
+        }
+        ClipboardImage::File(path) => {
+            let extension = path
+                .extension()
+                .and_then(|ext| ext.to_str())
+                .ok_or_else(|| anyhow::anyhow!("Unknown image type"))?
+                .to_ascii_lowercase();
+            Ok((std::fs::read(&path)?, extension))
+        }
+    }
+}
+
+/// Upload next to the shell's directory, or to the login directory while the
+/// shell has not reported one (no OSC 7 and no readable process directory).
 async fn upload_image(
     files: &dyn SftpSession,
-    cwd: &str,
+    cwd: Option<&str>,
     name: &str,
     png: Vec<u8>,
 ) -> anyhow::Result<String> {
+    let home;
+    let cwd = match cwd {
+        Some(cwd) => cwd,
+        None => {
+            home = files.home_dir().await?;
+            &home
+        }
+    };
     anyhow::ensure!(
         cwd.starts_with('/') && !cwd.chars().any(char::is_control),
         "Invalid terminal directory"
@@ -71,10 +102,37 @@ mod tests {
         let target = directory.join(name);
         std::fs::write(&target, b"existing image").unwrap();
         let files = LocalFsSession::new(Some(root.path().to_owned()));
-        let result = upload_image(&files, root.path().to_str().unwrap(), name, b"other image".to_vec()).await;
+        let result = upload_image(&files, root.path().to_str(), name, b"other image".to_vec()).await;
         assert!(result.is_err());
         assert_eq!(std::fs::read(&target).unwrap(), b"existing image");
         assert_eq!(std::fs::read_dir(&directory).unwrap().count(), 1);
+    }
+
+    #[tokio::test]
+    async fn unknown_directory_uploads_to_the_login_directory() {
+        let home = tempfile::tempdir().unwrap();
+        let files = LocalFsSession::new(Some(home.path().to_owned()));
+        let expected = files.home_dir().await.unwrap();
+        let path = upload_image(&files, None, "netcatty-paste-home-test.png", b"image".to_vec()).await.unwrap();
+        let path = path.trim_matches('\'');
+        assert_eq!(path, format!("{}/.netcatty-paste-images/netcatty-paste-home-test.png", expected.trim_end_matches('/')));
+        assert_eq!(std::fs::read(path).unwrap(), b"image");
+        std::fs::remove_file(path).unwrap();
+        // A control character in a reported directory is still refused, not redirected.
+        assert!(upload_image(&files, Some("/tmp/a\nb"), "x.png", Vec::new()).await.is_err());
+    }
+
+    #[::core::prelude::v1::test]
+    fn copied_files_keep_their_format_and_bitmaps_become_png() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("Photo.JPG");
+        std::fs::write(&file, b"original bytes").unwrap();
+        assert_eq!(encode_image(ClipboardImage::File(file)).unwrap(), (b"original bytes".to_vec(), "jpg".into()));
+        let mut bmp = Cursor::new(Vec::new());
+        image::DynamicImage::new_rgb8(2, 2).write_to(&mut bmp, image::ImageFormat::Bmp).unwrap();
+        let image = gpui_kit::Image::from_bytes(gpui_kit::ImageFormat::Bmp, bmp.into_inner());
+        let (png, extension) = encode_image(ClipboardImage::Bitmap(image)).unwrap();
+        assert!(png.starts_with(b"\x89PNG") && extension == "png");
     }
 }
 
@@ -82,7 +140,7 @@ impl NetcattyShell {
     pub(super) fn upload_terminal_clipboard_image(
         &mut self,
         id: &str,
-        image: Option<gpui_kit::Image>,
+        image: Option<ClipboardImage>,
         cx: &mut Context<Self>,
     ) {
         let messages = crate::chrome::i18n::Messages::current(cx);
@@ -127,21 +185,15 @@ impl NetcattyShell {
         let id = id.to_string();
         let probe_id = id.clone();
         let name = chrono::Local::now()
-            .format("netcatty-paste-%Y%m%d-%H%M%S-%3f.png")
+            .format("netcatty-paste-%Y%m%d-%H%M%S-%3f")
             .to_string();
         let task = TokioRuntime::handle(cx).spawn(async move {
             let cwd = connection
                 .terminal_cwd_for_session(&probe_id)
                 .await
-                .or(cwd)
-                .ok_or_else(|| anyhow::anyhow!("Unknown terminal directory"))?;
-            let png = tokio::task::spawn_blocking(move || -> anyhow::Result<Vec<u8>> {
-                let mut output = Cursor::new(Vec::new());
-                image::load_from_memory(&image.bytes)?
-                    .write_to(&mut output, image::ImageFormat::Png)?;
-                Ok(output.into_inner())
-            })
-            .await??;
+                .or(cwd);
+            let (bytes, extension) = tokio::task::spawn_blocking(move || encode_image(image)).await??;
+            let name = format!("{name}.{extension}");
             let file_connection = match route {
                 None => connection,
                 Some(route) => match route.await? {
@@ -153,7 +205,7 @@ impl NetcattyShell {
                 },
             };
             let (files, _) = open_sftp_or_scp(file_connection, options).await?;
-            let result = upload_image(files.as_ref(), &cwd, &name, png).await;
+            let result = upload_image(files.as_ref(), cwd.as_deref(), &name, bytes).await;
             let _ = files.close().await;
             result
         });

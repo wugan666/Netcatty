@@ -24,7 +24,7 @@ use std::path::{Path, PathBuf};
 
 use chrono::Utc;
 use netcatty_domain::models::{
-    reconcile_inbound_auto_close_on_exit, AppSettings, KeyBinding, KeyBindingExtra,
+    migrate_clipboard_image_upload_default, reconcile_inbound_auto_close_on_exit, AppSettings, KeyBinding, KeyBindingExtra,
     SessionRestoreSnapshot, SessionRestoreTab, SettingsDiskEnvelope, SyncConstants,
 };
 use netcatty_domain::{AppLockVerifier, DomainError, WebCryptoCompatibleCrypto};
@@ -104,6 +104,7 @@ impl SettingsRuntime {
             let mut env = serde_json::from_value::<SettingsDiskEnvelope>(json).map_err(|e| {
                 DomainError::Storage(format!("parse {}: {e}", settings_path.display()))
             })?;
+            migrate_clipboard_image_upload_default(&mut env.settings);
             let valid_lock = env.settings.app_lock_enabled
                 && env.app_lock_verifier.as_ref().is_some_and(AppLockVerifier::valid);
             if !valid_lock {

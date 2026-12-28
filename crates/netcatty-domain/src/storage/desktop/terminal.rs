@@ -11,6 +11,7 @@ use serde_json::{Map, Value};
 const TERMINAL: &str = "netcatty_term_settings_v1";
 const EXIT_MIGRATED: &str = "netcatty_term_auto_close_exit_migrated_v1";
 const SHIFT_MIGRATED: &str = "netcatty_term_shift_enter_newline_migrated_v1";
+const IMAGE_MIGRATED: &str = "netcatty_term_auto_upload_clipboard_image_migrated_v1";
 
 pub(super) fn seed(db: &Db, settings: &mut AppSettings) -> Result<(), DomainError> {
     let Some(mut fields) = db
@@ -32,6 +33,11 @@ pub(super) fn seed(db: &Db, settings: &mut AppSettings) -> Result<(), DomainErro
     ) && db.read(SHIFT_MIGRATED)?.as_deref() != Some("true")
     {
         fields.remove("shiftEnterNewlineText");
+    }
+    if fields.get("autoUploadClipboardImageOnPaste") == Some(&Value::Bool(false))
+        && db.read(IMAGE_MIGRATED)?.as_deref() != Some("true")
+    {
+        fields.remove("autoUploadClipboardImageOnPaste");
     }
     for (key, min, max) in [
         ("hibernateHiddenTabsDelaySec", 5., 600.),

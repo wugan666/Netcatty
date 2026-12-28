@@ -3447,6 +3447,8 @@
   "settings.terminal.behavior.autoCloseOnExit.desc": "Разрешить автоматическое закрытие вкладок и окон терминала после завершения сеанса. Отключите, чтобы сохранять их после любого выхода.",
   "settings.terminal.behavior.autoUploadClipboardImage": "Авто-загрузка изображений буфера обмена при вставке",
   "settings.terminal.behavior.autoUploadClipboardImage.desc": "Когда в буфере обмена есть изображение, вставка в удалённой сессии загружает его по SFTP в каталог .netcatty-paste-images/ в текущем удалённом каталоге и вводит удалённый путь вместо вставки текста.",
+  "settings.terminal.behavior.windowsStyleCopyPaste": "Клавиатура и мышь как в Windows Terminal",
+  "settings.terminal.behavior.windowsStyleCopyPaste.desc": "Поведение как в Windows Terminal: Ctrl+V вставляет (включая изображения из буфера обмена в удалённых сессиях); Ctrl+C копирует выделенный текст, а без выделения прерывает команду; когда терминал в фокусе, сочетания Ctrl+буква (Ctrl+W, Ctrl+J, Ctrl+K, Ctrl+B, Ctrl+T, Ctrl+F…) передаются удалённой программе, а не вызывают сочетания приложения — для поиска используйте Ctrl+Shift+F, а другие сочетания при необходимости переназначьте на комбинации с Ctrl+Shift; если правая кнопка настроена на вставку, она копирует выделение, а без выделения вставляет. По умолчанию включено в Windows.",
   "settings.terminal.behavior.bracketedPaste": "Режим bracketed paste",
   "settings.terminal.behavior.bracketedPaste.desc": "Оборачивать вставляемый текст escape-последовательностями, чтобы оболочка отличала вставку от обычного ввода. Отключите, если видите артефакты вида ^[[200~.",
   "settings.terminal.behavior.clearWipesScrollback": "`clear` очищает буфер прокрутки",

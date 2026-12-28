@@ -1802,7 +1802,8 @@ fn ssh_clipboard_image_uploads_from_the_menu_and_live_preference() {
             &mut ui,
             format!("printf '{marker}=%s\\n' \"$(od -An -N8 -tx1 "),
         );
-        if n == 2 {
+        // Uploads are on by default. The menu still works with the preference off.
+        {
             let settings_handle = ui.update(|w, cx| {
                 shell.update(cx, |s, cx| s.open_settings(w, cx));
                 shell.read(cx).settings_window(cx).unwrap()

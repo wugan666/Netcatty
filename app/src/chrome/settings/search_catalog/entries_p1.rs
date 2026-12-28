@@ -664,6 +664,19 @@ pub(super) const ENTRY_51: SettingsSearchEntry = SettingsSearchEntry {
     platforms: ALL_PLATFORMS,
 };
 
+pub(super) const ENTRY_WINDOWS_KEYS: SettingsSearchEntry = SettingsSearchEntry {
+    id: "terminal-windows-style-copy-paste",
+    fallback: None,
+    tab: SettingsTab::Terminal,
+    ai_sub_tab: None,
+    sync_sub_tab: None,
+    label_key: "settings.terminal.behavior.windowsStyleCopyPaste",
+    section_key: "settings.terminal.section.behavior",
+    description_key: "settings.terminal.behavior.windowsStyleCopyPaste.desc",
+    keywords: &[],
+    platforms: ALL_PLATFORMS,
+};
+
 pub(super) const ENTRY_52: SettingsSearchEntry = SettingsSearchEntry {
     id: "terminal-confirm-multiline-paste",
     fallback: None,
