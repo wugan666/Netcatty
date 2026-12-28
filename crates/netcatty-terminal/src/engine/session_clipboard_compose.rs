@@ -71,6 +71,18 @@ impl TerminalSessionEntity {
         self.write_local_desktop_input(data, cx);
     }
 
+    /// Insert the path of an uploaded clipboard image. Agent CLIs (Claude Code, Codex)
+    /// attach the image only when its path arrives as a bracketed paste; the same bytes
+    /// sent as keystrokes stay literal text. The path must not hold control characters.
+    pub fn paste_uploaded_image_path(&mut self, path: &str, cx: &mut Context<Self>) {
+        let framed = self.engine.mode().contains(TermMode::BRACKETED_PASTE) && !self.config.disable_bracketed_paste;
+        let data = if framed { format!("\x1b[200~{path}\x1b[201~") } else { path.to_owned() };
+        // The frame starts with ESC, so judge scrolling by the visible path.
+        if self.write_local_desktop_input(Bytes::from(data), cx) && self.config.scrolls_for_input(path.as_bytes()) {
+            self.engine.scroll_to_bottom();
+        }
+    }
+
     pub(super) fn write_local_desktop_input(&mut self, data: Bytes, cx: &mut Context<Self>) -> bool {
         if self.status != SessionStatus::Connected || data.is_empty() {
             return false;

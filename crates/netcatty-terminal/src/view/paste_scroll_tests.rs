@@ -63,6 +63,31 @@ fn file_paths_and_image_control_v_follow_input_and_key_scroll_independently() {
 }
 
 #[::core::prelude::v1::test]
+fn uploaded_image_path_is_a_bracketed_paste_only_when_the_program_asked_for_it() {
+    with_window(|ui, _, session, sink| {
+        let framed = "\x1b[200~/root/a.png\x1b[201~";
+        let mut expected = String::new();
+        for (requested, disabled, sent) in [
+            (false, false, "/root/a.png"),
+            (true, false, framed),
+            (true, true, "/root/a.png"),
+        ] {
+            read_history(ui, &session, true, false, false);
+            ui.update(|_, cx| {
+                session.update(cx, |s, cx| {
+                    s.engine.feed_bytes(if requested { b"\x1b[?2004h" } else { b"\x1b[?2004l" });
+                    s.config.disable_bracketed_paste = disabled;
+                    s.paste_uploaded_image_path("/root/a.png", cx);
+                })
+            });
+            expected.push_str(sent);
+            assert_eq!(sink.written_utf8(), expected);
+            assert_eq!(offset(ui, &session), 0);
+        }
+    });
+}
+
+#[::core::prelude::v1::test]
 fn preview_batch_and_line_sends_use_different_scroll_preferences() {
     with_window(|ui, _, session, sink| {
         for (input, paste) in [(true, true), (true, false), (false, true), (false, false)] {

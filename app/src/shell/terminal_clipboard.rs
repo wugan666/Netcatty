@@ -222,7 +222,7 @@ impl NetcattyShell {
                 }
                 match result {
                     Ok(path) => terminal.update(cx, |t, cx| {
-                        t.paste_clipboard_local_bytes(bytes::Bytes::from(path), cx)
+                        t.paste_uploaded_image_path(&path, cx)
                     }),
                     Err(_) => {
                         toast_error(failure, None);
