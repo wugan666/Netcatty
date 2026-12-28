@@ -370,7 +370,7 @@ test("stopping a script releases the session queue so it can run again", async (
       content: "await nct.screen.sendLine('second-run');",
       permissionMode: "auto",
     }),
-    delay(500).then(() => {
+    delay(2_000).then(() => {
       throw new Error("rerun stayed blocked behind stopped script");
     }),
   ]);

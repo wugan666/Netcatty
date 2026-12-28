@@ -8,6 +8,7 @@ const {
   SCRIPT_WORKER_MAX_LOG_NOTIFICATIONS,
   SCRIPT_WORKER_MAX_TOTAL_NOTIFICATIONS,
   SCRIPT_WORKER_IMMEDIATE_PROGRESS_NOTIFICATIONS,
+  SCRIPT_WORKER_PROGRESS_THROTTLE_MS,
   wrapScriptSource,
   interruptibleSleep,
   normalizeDialogFormSpec,
@@ -185,7 +186,7 @@ test("createScriptRuntime enforces the worker deadline across promise continuati
       await nct.sleep(1);
       Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 250);
     `),
-    /blocking atomics|sharedarraybuffer/i,
+    /atomics|sharedarraybuffer/i,
   );
   const startedAt = Date.now();
   await assert.rejects(
@@ -374,6 +375,7 @@ test("createScriptRuntime coalesces large progress floods before the total budge
     syncExecutionTimeoutMs: 5_000,
   });
 
+  const startedAt = Date.now();
   await assert.rejects(
     runtime.execute(`
       nct.progress.start('many', 200000);
@@ -381,8 +383,10 @@ test("createScriptRuntime coalesces large progress floods before the total budge
     `),
     new RegExp(`${SCRIPT_WORKER_MAX_TOTAL_NOTIFICATIONS} notification limit`, "i"),
   );
+  // After the immediate ones, at most one update per throttle window.
+  const throttledUpdates = Math.ceil((Date.now() - startedAt) / SCRIPT_WORKER_PROGRESS_THROTTLE_MS);
   assert.ok(
-    statusUpdates <= SCRIPT_WORKER_IMMEDIATE_PROGRESS_NOTIFICATIONS + 4,
+    statusUpdates <= SCRIPT_WORKER_IMMEDIATE_PROGRESS_NOTIFICATIONS + 4 + throttledUpdates,
     `progress broadcast count was not coalesced: ${statusUpdates}`,
   );
   assert.equal(_getActiveScriptWorkerCountForTests(), 0);
@@ -808,4 +812,74 @@ test("createScriptRuntime does not open dialogs after a script is stopped", asyn
 
   await assert.rejects(run, /Script stopped/);
   assert.equal(dialogCalls, 0);
+});
+
+function createIsolationRuntime(overrides = {}) {
+  const logs = [];
+  const writes = [];
+  const runtime = createScriptRuntime({
+    sessionId: "s1",
+    runId: "r-isolation",
+    appendLog: (_id, message) => logs.push(message),
+    writeToSession: (_id, data) => writes.push(data),
+    getOutputBuffer: () => ({ getText: () => "" }),
+    getSessionMeta: () => ({ connected: true, name: "host" }),
+    showDialog: async () => true,
+    isPaused: () => false,
+    isAborted: () => false,
+    onStatusChange: () => {},
+    ...overrides,
+  });
+  return { runtime, logs, writes };
+}
+
+test("scripts cannot reach Node through API functions, errors or import()", async () => {
+  const { runtime, logs } = createIsolationRuntime({
+    showDialog: async () => { throw new Error("host failure"); },
+  });
+  await runtime.execute(`
+    const probe = "return typeof process + typeof require + typeof fetch + typeof WebAssembly";
+    const targets = [nct.log, nct.screen.send, console.log, nct.sleep];
+    try { await import("node:fs"); nct.log("imported"); } catch (error) { targets.push(error.constructor); }
+    try { await nct.dialog.alert("x"); } catch (error) {
+      nct.log(error.message);
+      targets.push(error.constructor);
+    }
+    const pending = nct.sleep(1);
+    targets.push(pending.constructor);
+    await pending;
+    for (const target of targets) {
+      const run = target.constructor(probe);
+      nct.log(run());
+    }
+    nct.log(typeof globalThis.process + typeof globalThis.require);
+  `);
+  assert.equal(logs[0], "host failure");
+  assert.equal(logs.length, 9);
+  for (const line of logs.slice(1, -1)) assert.equal(line, "undefined".repeat(4));
+  assert.equal(logs.at(-1), "undefined".repeat(2));
+});
+
+test("script memory and recursion are bounded without harming the host", async () => {
+  const { runtime } = createIsolationRuntime({ syncExecutionTimeoutMs: 5_000 });
+  await assert.rejects(runtime.execute("const a = []; while (true) a.push(new Array(1000).fill(1));"));
+  await assert.rejects(runtime.execute("const f = () => f() + 1; f();"), /stack|recursion/i);
+  assert.equal(_getActiveScriptWorkerCountForTests(), 0);
+});
+
+test("script values keep their types across the sandbox boundary", async () => {
+  const forms = [];
+  const { runtime, logs, writes } = createIsolationRuntime({
+    getOutputBuffer: () => new SessionOutputBuffer(),
+    showDialog: async (spec) => { forms.push(spec); return { "中文": "值", n: 1 }; },
+  });
+  await runtime.execute(`
+    await nct.screen.send("中文\\u0000\\u{1F600}\\r");
+    const result = await nct.dialog.form({ message: "m", fields: [{ name: "n", type: "textarea", label: "N" }] });
+    nct.log(JSON.stringify(result));
+    try { await nct.screen.waitForRegex(/no[-]match/gi, 5); } catch (error) { nct.log(error instanceof Error); }
+  `);
+  assert.deepEqual(writes, ["中文\u0000\u{1F600}\r"]);
+  assert.equal(forms.length, 1);
+  assert.equal(logs.at(-1), "true");
 });

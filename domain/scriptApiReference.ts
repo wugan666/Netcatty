@@ -2,13 +2,15 @@ import { DEFAULT_SCRIPT_TEMPLATE } from './snippetScript.ts';
 
 const WRAPPER_RULES = `## Script source wrapping
 
-Netcatty executes scripts as async JavaScript in a Node vm sandbox:
+Netcatty executes scripts as async JavaScript in an isolated QuickJS sandbox (no Node.js, network, or file APIs):
 
 - If the source is already an async IIFE or async arrow, it runs as-is.
 - If the source contains \`async function main()\`, it is wrapped and \`await main()\` is called.
 - Otherwise bare statements are wrapped in \`(async () => { ... })()\`.
 
-Only JavaScript is executed. The \`language: python\` field is a UI label only — there is no Python runtime.`;
+Only JavaScript is executed. The \`language: python\` field is a UI label only — there is no Python runtime.
+
+The \`Intl\` API is not available: \`toLocaleString()\` ignores its locale and options, so format dates and numbers yourself.`;
 
 const TRIGGER_GUIDE = `## Triggers and host targeting
 

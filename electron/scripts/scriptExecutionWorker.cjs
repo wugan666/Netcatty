@@ -1,20 +1,35 @@
 "use strict";
 
-const vm = require("node:vm");
+/**
+ * Runs one automation script inside QuickJS (compiled to WebAssembly).
+ *
+ * node:vm is not a security boundary: any host object that reaches the script
+ * (an API function, or just the error from a rejected `import()`) leads back to
+ * the host `Function` constructor and from there to `process`. QuickJS has its
+ * own heap and no Node APIs, and only strings, numbers and booleans cross over.
+ */
+const { newQuickJSWASMModuleFromVariant } = require("quickjs-emscripten-core");
+const quickJsVariant = require("@jitl/quickjs-singlefile-cjs-release-sync").default;
 const { parentPort } = require("node:worker_threads");
+const { createScriptValueCodec, guestBootstrap } = require("./scriptGuestApi.cjs");
 
 if (!parentPort) {
   throw new Error("Script execution worker requires a parent port");
 }
 
-const pendingRequests = new Map();
+const GUEST_MEMORY_LIMIT_BYTES = 64 * 1024 * 1024;
+const GUEST_STACK_LIMIT_BYTES = 512 * 1024;
+
+const codec = createScriptValueCodec();
+const pendingRequests = new Set();
+let quickJs = null;
+let guest = null;
 let nextRequestId = 1;
 let finished = false;
 let started = false;
 let heartbeat = null;
 let heartbeatTimer = null;
 let runtimeSnapshot = null;
-let nct = null;
 let maxPendingHostRequests = 128;
 let maxLogNotifications = 512;
 let maxTotalNotifications = 20_000;
@@ -23,21 +38,6 @@ let totalNotificationCount = 0;
 
 function beat() {
   if (heartbeat) Atomics.store(heartbeat, 0, BigInt(Date.now()));
-}
-
-function serializeError(error) {
-  return {
-    name: error?.name || "Error",
-    message: error?.message || String(error),
-    stack: typeof error?.stack === "string" ? error.stack : undefined,
-  };
-}
-
-function reviveError(value) {
-  const error = new Error(value?.message || "Script API request failed");
-  error.name = value?.name || "Error";
-  if (typeof value?.stack === "string") error.stack = value.stack;
-  return error;
 }
 
 function updateSnapshot(snapshot) {
@@ -50,18 +50,17 @@ function updateSnapshot(snapshot) {
   }
 }
 
-function callHost(method, args = []) {
-  if (finished) return Promise.reject(new Error("Script execution finished"));
+function callHost(method, args) {
+  if (finished) throw new Error("Script execution finished");
   if (pendingRequests.size >= maxPendingHostRequests) {
     throw new Error(
       `Script exceeded the ${maxPendingHostRequests} pending host request limit`,
     );
   }
   const requestId = nextRequestId++;
-  return new Promise((resolve, reject) => {
-    pendingRequests.set(requestId, { resolve, reject });
-    parentPort.postMessage({ type: "rpc", requestId, method, args });
-  });
+  parentPort.postMessage({ type: "rpc", requestId, method, args });
+  pendingRequests.add(requestId);
+  return requestId;
 }
 
 function notifyHost(method, args = []) {
@@ -79,64 +78,93 @@ function notifyHost(method, args = []) {
   parentPort.postMessage({ type: "notify", method, args });
 }
 
-const sessionApi = {
-  get connected() { return runtimeSnapshot.session.connected; },
-  get name() { return runtimeSnapshot.session.name; },
-  get hostname() { return runtimeSnapshot.session.hostname; },
-  get username() { return runtimeSnapshot.session.username; },
-  sleep: (ms) => callHost("session.sleep", [ms]),
-  startLog: (path) => callHost("session.startLog", [path == null ? path : String(path)]),
-  stopLog: () => callHost("session.stopLog"),
-  disconnect: () => callHost("session.disconnect"),
-};
+function finish(message) {
+  if (finished) return;
+  finished = true;
+  clearInterval(heartbeatTimer);
+  parentPort.postMessage(message);
+}
 
-const screenApi = {
-  send: (text, options) => callHost("screen.send", [
-    String(text ?? ""),
-    { sensitive: options?.sensitive === true },
-  ]),
-  sendLine: (text, options) => callHost("screen.sendLine", [
-    String(text ?? ""),
-    { sensitive: options?.sensitive === true },
-  ]),
-  waitFor: (pattern, timeoutMs) => callHost("screen.waitFor", [pattern, timeoutMs]),
-  waitForText: (text, timeoutMs) => callHost("screen.waitForText", [text, timeoutMs]),
-  waitForRegex: (pattern, timeoutMs) => callHost("screen.waitForRegex", [pattern, timeoutMs]),
-  waitForPrompt: (timeoutMs) => callHost("screen.waitForPrompt", [timeoutMs]),
-  waitForAny: (patterns, timeoutMs) => callHost("screen.waitForAny", [patterns, timeoutMs]),
-  getText: (startRow, endRow) => callHost("screen.getText", [startRow, endRow]),
-  get currentRow() { return runtimeSnapshot.screen.currentRow; },
-  get rows() { return runtimeSnapshot.screen.rows; },
-  get cols() { return runtimeSnapshot.screen.cols; },
-  clear: () => callHost("screen.clear"),
-};
+function createGuest() {
+  const runtime = quickJs.newRuntime();
+  runtime.setMemoryLimit(GUEST_MEMORY_LIMIT_BYTES);
+  runtime.setMaxStackSize(GUEST_STACK_LIMIT_BYTES);
+  const context = runtime.newContext();
 
-const dialogApi = {
-  alert: (message) => callHost("dialog.alert", [String(message ?? "")]),
-  confirm: (message) => callHost("dialog.confirm", [String(message ?? "")]),
-  prompt: (message, defaultValue, options) => callHost("dialog.prompt", [
-    String(message ?? ""),
-    String(defaultValue ?? ""),
-    { sensitive: options?.sensitive === true },
-  ]),
-  form: (spec) => callHost("dialog.form", [spec]),
-  select: (message, options, defaultValue) => callHost("dialog.select", [message, options, defaultValue]),
-  radio: (message, options, defaultValue) => callHost("dialog.radio", [message, options, defaultValue]),
-  checkbox: (message, defaultChecked) => callHost("dialog.checkbox", [message, defaultChecked]),
-};
+  const toHandle = (value) => {
+    if (typeof value === "string") return context.newString(value);
+    if (typeof value === "number") return context.newNumber(value);
+    if (typeof value === "boolean") return value ? context.true : context.false;
+    return context.undefined;
+  };
+  // Exceptions thrown here are rebuilt by QuickJS as guest errors.
+  const expose = (name, fn) => context.newFunction(name, (...handles) => (
+    toHandle(fn(...handles.map((handle) => context.typeof(handle) === "string" ? context.getString(handle) : context.dump(handle))))
+  ));
 
-const progressApi = {
-  start(label, total) { notifyHost("progress.start", [label, total]); },
-  set(current, detail) { notifyHost("progress.set", [current, detail]); },
-  step(detail) { notifyHost("progress.step", [detail]); },
-  done() { notifyHost("progress.done"); },
-};
+  const hostFunctions = [
+    expose("request", (method, args) => callHost(String(method), codec.decode(JSON.parse(args)))),
+    expose("notify", (method, args) => notifyHost(String(method), codec.decode(JSON.parse(args)))),
+    expose("read", (scope, key) => (
+      Object.hasOwn(runtimeSnapshot[scope], key) ? runtimeSnapshot[scope][key] : undefined
+    )),
+    expose("complete", (error) => {
+      finish(error === undefined
+        ? { type: "completed" }
+        : { type: "failed", error: JSON.parse(error) });
+    }),
+  ];
+  const factory = context.unwrapResult(context.evalCode(
+    `(${guestBootstrap.toString()})((${createScriptValueCodec.toString()})())`,
+    "netcatty-script-api.js",
+  ));
+  const bridge = context.unwrapResult(
+    context.callFunction(factory, context.undefined, ...hostFunctions),
+  );
+  factory.dispose();
+  for (const handle of hostFunctions) handle.dispose();
+  const settle = context.getProp(bridge, "settle");
+  const watch = context.getProp(bridge, "watch");
+  const fail = context.getProp(bridge, "fail");
+  bridge.dispose();
+
+  const call = (fn, ...handles) => {
+    const result = context.callFunction(fn, context.undefined, ...handles);
+    for (const handle of handles) handle.dispose();
+    context.unwrapResult(result).dispose();
+    // A runaway promise chain blocks here; the parent watchdog then sees a
+    // stale heartbeat and terminates this worker.
+    if (!finished) context.unwrapResult(runtime.executePendingJobs());
+  };
+
+  return {
+    run(source, filename) {
+      const result = context.evalCode(source, filename);
+      if (result.error) call(fail, result.error);
+      else call(watch, result.value);
+    },
+    settle(requestId, ok, value) {
+      call(settle, toHandle(requestId), toHandle(ok), toHandle(JSON.stringify(codec.encode(value))));
+    },
+  };
+}
+
+function failRun(error) {
+  finish({
+    type: "failed",
+    error: {
+      name: error?.name || "Error",
+      message: error?.message || String(error),
+      stack: typeof error?.stack === "string" ? error.stack : undefined,
+    },
+  });
+}
 
 parentPort.on("message", (message) => {
   if (message?.type === "start") {
     if (started) return;
     started = true;
-    void run(message.config);
+    run(message.config);
     return;
   }
   if (message?.type === "snapshot") {
@@ -144,15 +172,16 @@ parentPort.on("message", (message) => {
     return;
   }
   if (message?.type !== "rpc-result") return;
-  const pending = pendingRequests.get(message.requestId);
-  if (!pending) return;
-  pendingRequests.delete(message.requestId);
+  if (finished || !pendingRequests.delete(message.requestId)) return;
   updateSnapshot(message.snapshot);
-  if (message.ok) pending.resolve(message.value);
-  else pending.reject(reviveError(message.error));
+  try {
+    guest.settle(message.requestId, message.ok, message.ok ? message.value : message.error);
+  } catch (error) {
+    failRun(error);
+  }
 });
 
-async function run(config) {
+function run(config) {
   maxPendingHostRequests = Math.max(1, Number(config.maxPendingHostRequests) || 128);
   maxLogNotifications = Math.max(1, Number(config.maxLogNotifications) || 512);
   maxTotalNotifications = Math.max(
@@ -162,6 +191,7 @@ async function run(config) {
   heartbeat = new BigInt64Array(config.heartbeatBuffer);
   const heartbeatIntervalMs = Math.max(2, Number(config.heartbeatIntervalMs) || 10);
   runtimeSnapshot = {
+    runtime: { version: String(config.version || "0.0.0") },
     session: {
       connected: Boolean(config.snapshot?.session?.connected),
       name: String(config.snapshot?.session?.name || ""),
@@ -174,41 +204,22 @@ async function run(config) {
       cols: Number(config.snapshot?.screen?.cols) || 80,
     },
   };
-  nct = {
-    session: sessionApi,
-    screen: screenApi,
-    dialog: dialogApi,
-    progress: progressApi,
-    version: String(config.version || "0.0.0"),
-    sleep: sessionApi.sleep,
-    log(message) { notifyHost("log", [String(message ?? "")]); },
-  };
   heartbeatTimer = setInterval(beat, heartbeatIntervalMs);
   beat();
   try {
-    const sandbox = {
-      nct,
-      SharedArrayBuffer: undefined,
-      console: {
-        log: (...args) => notifyHost("console.log", [args.map((arg) => String(arg)).join(" ")]),
-      },
-    };
-    vm.createContext(sandbox, {
-      codeGeneration: { strings: false, wasm: false },
-    });
-    const script = new vm.Script(config.source, {
-      filename: config.filename || "netcatty-script.js",
-    });
-    const result = script.runInContext(sandbox, { displayErrors: true });
-    if (result && typeof result.then === "function") await result;
-    finished = true;
-    clearInterval(heartbeatTimer);
-    parentPort.postMessage({ type: "completed" });
+    guest.run(config.source, config.filename || "netcatty-script.js");
   } catch (error) {
-    finished = true;
-    clearInterval(heartbeatTimer);
-    parentPort.postMessage({ type: "failed", error: serializeError(error) });
+    failRun(error);
   }
 }
 
-parentPort.postMessage({ type: "ready" });
+newQuickJSWASMModuleFromVariant(quickJsVariant).then((module) => {
+  quickJs = module;
+  // Built before "ready" so engine startup never counts against the script's
+  // synchronous execution budget.
+  guest = createGuest();
+  parentPort.postMessage({ type: "ready" });
+}).catch((error) => {
+  // Surface as a worker "error" event so the parent reports a failed start.
+  setImmediate(() => { throw error; });
+});
