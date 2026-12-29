@@ -1746,6 +1746,12 @@ fn s3_settings_back_up_and_reopen_the_nested_file_with_temporary_credentials() {
     click(&mut settings, "sync-provider-test-s3");
     wait_for_control(&mut settings, "sync-provider-disconnect-s3");
     wait_until_missing(&mut settings, "sync-provider-test-s3");
+    // The connection notice covers this button until it expires.
+    for toast in crate::chrome::overlays::ToastHub::global().snapshot() {
+        crate::chrome::overlays::ToastHub::global().dismiss(&toast.id);
+    }
+    settings.run_until_parked();
+    settings.update(|w, cx| w.render_frame(cx));
     scroll_click(&mut settings, "sync-provider-edit-s3");
     wait_for_control(&mut settings, "sync-provider-dialog-s3");
     click(&mut settings, "sync-provider-cancel");

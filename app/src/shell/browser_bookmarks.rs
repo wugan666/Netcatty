@@ -448,7 +448,8 @@ mod tests {
         assert!(ui.debug_bounds("hb-downloads-panel").is_none(),"Escape while the terminal is focused");
         click(&mut ui, "hb-downloads-toggle");
         let surface = ui.debug_bounds("hb-downloads-dismiss").unwrap();
-        let target = gpui_kit::point(surface.origin.x+px(2.), surface.origin.y+px(2.));
+        // The panel's resize handle covers the first few pixels.
+        let target = gpui_kit::point(surface.origin.x+px(12.), surface.origin.y+px(12.));
         ui.simulate_click(target, gpui_kit::Modifiers::default());
         ui.run_until_parked();
         ui.update(|w,cx| w.render_frame(cx));

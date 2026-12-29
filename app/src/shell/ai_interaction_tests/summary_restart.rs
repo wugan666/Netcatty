@@ -56,12 +56,13 @@ fn summary_restart_first_request() {
         let text=serde_json::to_string(rows).unwrap();
         eprintln!("{mode}: messages={} bytes={}",rows.len(),text.len());
         assert_eq!(text.matches("summary-only-473").count(),usize::from(trusted));
-        if mode == "continued" {
-            assert_eq!(text.matches("prefix-").count(), 1);
-            assert_eq!(text.matches("Current user goal: prefix-104:").count(), 1);
-        } else {
-            assert_eq!(text.matches("prefix-").count(), if trusted {0} else {105});
-        }
+        // A trusted summary comes with the retained task, which quotes the first request.
+        // "Continue" is not a request, so the continued chat also quotes three from the prefix.
+        let quoted: &[usize] = match mode { "continued" => &[0,100,102,104], "trusted" => &[0], _ => &[] };
+        let task = rows[1]["content"].as_str().unwrap();
+        assert_eq!(task.contains("Original user request: prefix-0:"), trusted, "{mode}: {task}");
+        for n in quoted {assert_eq!(task.matches(&format!("request: prefix-{n}:")).count(), 1, "{mode}: {task}");}
+        assert_eq!(text.matches("prefix-").count(), quoted.len() + if trusted {0} else {105}, "{mode}");
         assert_eq!(text.matches("fixture result").count(),1);
         assert!(rows.windows(2).any(|w|w[0]["tool_calls"][0]["id"]=="call" && w[1]["tool_call_id"]=="call"));
         for n in 107..116 {

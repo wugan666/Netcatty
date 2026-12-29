@@ -276,12 +276,18 @@ fn http_413_retries_without_the_selected_image_and_preserves_chat_history() {
         let after = retry["messages"].as_array().unwrap();
         assert_eq!(before[0], after[0]); // system instructions stay first
         let goal = if turn == 1 { "看看图片" } else { question };
+        // Recovery keeps the original task and adds each later request to it.
+        let task = if turn == 2 {
+            "User requests (latest supersedes earlier conflicts):\nOriginal user request: 看看图片\nSubsequent user request: 再次看看图片"
+        } else {
+            goal
+        };
         assert!(!before[0]["content"].as_str().unwrap().contains(goal));
         assert!(before.iter().any(|m| m["role"] == "user" && m["content"].to_string().contains(goal)));
         assert_eq!(
             after[1],
             json!({"role":"user","content":format!(
-            "[Netcatty session context — preserved after compaction]\nPermission mode: observer\nCurrent user goal: {goal}")})
+            "[Netcatty session context — preserved after compaction]\nPermission mode: observer\nCurrent user goal: {task}")})
         );
         assert_eq!(before[1..before.len() - 1], after[2..after.len() - 1]);
         let initial_parts = &before.last().unwrap()["content"];

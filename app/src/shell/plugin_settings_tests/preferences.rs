@@ -339,7 +339,7 @@ fn scoped_preferences_keep_drafts_through_external_refresh_and_host_change() {
     const TINT: &str = "com.example.preferences.tint";
     let tint = |ui: &mut VisualTestContext, id: &str, hex: &str| {
         click(ui, "pset-4-hex");
-        ui.simulate_keystrokes("cmd-a");
+        ui.simulate_keystrokes(crate::shell::ui_test_support::SELECT_ALL);
         if id == first {
             // #112 is valid on its own; keep typing after the short form is persisted.
             ui.simulate_input("#112");
@@ -411,7 +411,7 @@ fn scoped_preferences_keep_drafts_through_external_refresh_and_host_change() {
         Some(json!("light"))
     );
     click(&mut ui, "pset-input-2");
-    ui.simulate_keystrokes("cmd-a");
+    ui.simulate_keystrokes(crate::shell::ui_test_support::SELECT_ALL);
     ui.simulate_input("oops");
     ui.run_until_parked();
     let choose_host = |u: &mut VisualTestContext, option| {
@@ -425,7 +425,7 @@ fn scoped_preferences_keep_drafts_through_external_refresh_and_host_change() {
     assert_eq!(other.read(LIMIT, Some(second)).unwrap(), Some(json!(2)));
     // Correcting an invalid draft to the original value must unlock switching.
     click(&mut ui, "pset-input-2");
-    ui.simulate_keystrokes("cmd-a");
+    ui.simulate_keystrokes(crate::shell::ui_test_support::SELECT_ALL);
     ui.simulate_input("2");
     ui.run_until_parked();
     choose_host(&mut ui, "pset-scope-host-popover-option-0");
@@ -437,7 +437,7 @@ fn scoped_preferences_keep_drafts_through_external_refresh_and_host_change() {
         u.debug_bounds("pset-input-0").is_some() && text(u, 0) == second
     });
     click(&mut ui, "pset-input-2");
-    ui.simulate_keystrokes("cmd-a");
+    ui.simulate_keystrokes(crate::shell::ui_test_support::SELECT_ALL);
     ui.simulate_input("37");
     ui.run_until_parked();
     ui.simulate_keystrokes("escape");
@@ -580,8 +580,15 @@ fn session_and_workspace_preferences_switch_independently() {
     ui.simulate_input("closed session draft");
     ui.run_until_parked();
     main.update(|_, cx| shell.update(cx, |s, cx| s.close_tab(&workspaces[0].0, cx)));
-    ui.run_until_parked();
-    ui.update(|w, cx| w.render_frame(cx));
+    // Dropping the closed session's row moves the rows below it once the reload finishes.
+    let seen = std::cell::Cell::new((None, std::time::Instant::now()));
+    wait_for(&mut ui, |u| {
+        let bounds = u.debug_bounds("pset-1-0");
+        if bounds != seen.get().0 {
+            seen.set((bounds, std::time::Instant::now()));
+        }
+        bounds.is_some() && seen.get().1.elapsed() > std::time::Duration::from_millis(300)
+    });
     click(&mut ui, "pset-1-0");
     wait_for(&mut ui, |_| {
         other.read(LAYOUT, Some(&workspaces[1].0)).unwrap() == Some(json!("one"))
@@ -724,7 +731,7 @@ fn preference_paths_color_shortcut_and_multiline_use_real_controls() {
             assert_eq!(read(key), json!(chosen));
         }
         click(ui, "pset-2-hex");
-        ui.simulate_keystrokes("cmd-a");
+        ui.simulate_keystrokes(crate::shell::ui_test_support::SELECT_ALL);
         ui.simulate_input("#2a7");
         wait_for(ui, |_| read("hex") == json!("#22aa77"));
         click(ui, "pset-3");
@@ -820,7 +827,7 @@ fn structured_drafts_never_overwrite_concurrent_replacements() {
         ] {
             wait_for(ui, |u| u.debug_bounds(field).is_some());
             click(ui, field);
-            ui.simulate_keystrokes("cmd-a");
+            ui.simulate_keystrokes(crate::shell::ui_test_support::SELECT_ALL);
             ui.simulate_input("local");
             ui.run_until_parked();
             let current = |u: &mut VisualTestContext, index: usize| {
@@ -886,7 +893,7 @@ fn structured_drafts_never_overwrite_concurrent_replacements() {
                 u.debug_bounds(refresh).is_none() && u.debug_bounds(field).is_some()
             });
             click(ui, field);
-            ui.simulate_keystrokes("cmd-a");
+            ui.simulate_keystrokes(crate::shell::ui_test_support::SELECT_ALL);
             ui.simulate_input("edited");
             ui.run_until_parked();
             click(ui, blur);
@@ -1243,7 +1250,7 @@ fn rejected_scalar_drafts_survive_refresh_until_corrected() {
         ] {
             let edit = |ui: &mut VisualTestContext, value| {
                 click(ui, button);
-                ui.simulate_keystrokes("cmd-a");
+                ui.simulate_keystrokes(crate::shell::ui_test_support::SELECT_ALL);
                 ui.simulate_input(value);
                 ui.run_until_parked();
                 click(ui, "pset-input-0");
@@ -1286,7 +1293,7 @@ fn rejected_scalar_drafts_survive_refresh_until_corrected() {
         }
         // Reset must also discard a rejected draft, even if the saved value changed.
         click(ui, "pset-input-1");
-        ui.simulate_keystrokes("cmd-a");
+        ui.simulate_keystrokes(crate::shell::ui_test_support::SELECT_ALL);
         ui.simulate_input("oops");
         click(ui, "pset-input-0");
         wait_for(ui, |u| {
@@ -1314,7 +1321,7 @@ fn scalar_conflicts_compare_again_on_explicit_retry_and_allow_reload() {
             let id = format!("com.example.preferences.{key}");
             let type_draft = |ui: &mut VisualTestContext| {
                 click(ui, field);
-                ui.simulate_keystrokes("cmd-a");
+                ui.simulate_keystrokes(crate::shell::ui_test_support::SELECT_ALL);
                 ui.simulate_input(draft);
                 ui.run_until_parked();
             };
@@ -1344,7 +1351,7 @@ fn scalar_conflicts_compare_again_on_explicit_retry_and_allow_reload() {
                 _ => "ok\n再次编辑",
             };
             click(ui, field);
-            ui.simulate_keystrokes("cmd-a");
+            ui.simulate_keystrokes(crate::shell::ui_test_support::SELECT_ALL);
             ui.simulate_input(revised);
             ui.run_until_parked();
             click(ui, retry);
@@ -1354,7 +1361,7 @@ fn scalar_conflicts_compare_again_on_explicit_retry_and_allow_reload() {
             assert_ne!(saved, local);
 
             click(ui, field);
-            ui.simulate_keystrokes("cmd-a");
+            ui.simulate_keystrokes(crate::shell::ui_test_support::SELECT_ALL);
             ui.simulate_input(if i == 1 { "65" } else { "okay" });
             ui.run_until_parked();
             refresh(ui, &remote);

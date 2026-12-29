@@ -2931,13 +2931,15 @@ fn compact_preserves_transcript_handles_cancel_and_reuses_saved_summary() {
     send(&mut ui, "Continue");
     let followup = await_window(&mut ui, |_| observed.try_recv().ok());
     let sent = followup["messages"].as_array().unwrap();
+    // The retained task comes first, then the summary and the recent messages.
+    assert!(sent[1]["content"].as_str().unwrap().contains("Original user request: Transcript message #0."));
     assert!(
-        sent[1]["content"]
+        sent[2]["content"]
             .as_str()
             .unwrap()
             .contains("[Previous conversation summary]")
     );
-    assert_eq!(sent[3]["content"], "Transcript message #5.");
+    assert_eq!(sent[4]["content"], "Transcript message #5.");
     assert!(!sent.iter().any(|m| {
         m["content"]
             .as_str()

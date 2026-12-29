@@ -275,6 +275,12 @@ fn chat_storage_limits_live_and_reopened_history_and_keeps_synced_messages() {
     // Removing that copy must leave the parked source selection intact.
     assert!(ui.debug_bounds("ai-remove-file-0").is_some());
     assert!(ui.debug_bounds("ai-remove-file-1").is_none());
+    // Notices cover the composer until they expire.
+    for toast in crate::chrome::overlays::ToastHub::global().snapshot() {
+        crate::chrome::overlays::ToastHub::global().dismiss(&toast.id);
+    }
+    ui.run_until_parked();
+    ui.update(|w, cx| w.render_frame(cx));
     click(&mut ui, "ai-remove-file-0");
     assert!(ui.debug_bounds("ai-remove-file-0").is_none());
     // The original has the most recent message, even though the branch was created later.

@@ -156,7 +156,10 @@ fn active_terminal_colors_the_side_panel_frame_and_readable_notes_controls() {
     ui.update(|w, cx| w.render_frame(cx));
     click(&mut ui, "notes-tree-search-toggle");
     assert_palette(&mut ui, &dark);
-    open(&mut ui, "solarized-light"); assert_palette(&mut ui, &light);
+    open(&mut ui, "solarized-light");
+    ui.update(|w, cx| w.render_frame(cx));
+    // Each tab has its own search state, and only an active button is filled.
+    click(&mut ui, "notes-tree-search-toggle"); assert_palette(&mut ui, &light);
     let tab: &'static str = Box::leak(format!("work-tab-{first}").into_boxed_str());
     click(&mut ui,tab); assert_palette(&mut ui, &dark);
     let followed = ui.update(|_,cx| {

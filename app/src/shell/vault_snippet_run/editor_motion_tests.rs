@@ -63,6 +63,10 @@ fn snippet_grid_reorders_with_motion_and_respects_reduced_motion() {
             Some(MouseButton::Left),
             Default::default(),
         );
+        // The hover lift runs on the real clock, so let it settle before comparing frames.
+        ui.update(|w, cx| w.render_frame(cx));
+        std::thread::sleep(netcatty_ui::hover::VAULT_GRID_HOVER_LIFT_DURATION);
+        ui.update(|w, cx| w.render_frame(cx));
         // Reordering starts from the last painted drag frame, including hover lift.
         let (before, _) = painted(&ui);
         ui.simulate_mouse_move(end, Some(MouseButton::Left), Default::default());

@@ -489,6 +489,17 @@ fn original_host_import_picker_obeys_cancel_and_error_then_loads_the_selected_cs
             assert!(opts.files && !opts.directories && !opts.multiple);
             chosen.map(|path| vec![path])
         });
+        if i == 2 {
+            // The export starts a local shell, so the import asks before saving it.
+            ui.run_until_parked();
+            assert!(app.has_pending_prompt());
+            ui.read(|cx| assert_eq!(
+                shell.read(cx).vault_runtime.as_ref().unwrap().snapshot().payload.hosts.len(),
+                original_count,
+            ));
+            let accept = ui.read(crate::chrome::i18n::Messages::current).text("vault.hosts.import");
+            app.simulate_prompt_answer(accept);
+        }
         finish_import(&mut ui, &shell);
         if i == 1 { retry_failed_import(&mut ui, &shell); }
         ui.read(|cx| {
