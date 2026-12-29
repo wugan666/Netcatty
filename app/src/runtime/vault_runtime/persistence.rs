@@ -203,7 +203,7 @@ impl VaultRuntime {
     pub(super) fn update_host_marks(&mut self,id:&str,apply:impl FnOnce(&mut Host))->Result<(),DomainError>{
         if self.find_domain_host(id).is_none(){return Ok(());}
         let mut marks=None;
-        self.store.edit_snapshot(|latest|{
+        self.store.edit_scope(EditScope::Vault,|latest|{
             if let Some(host)=latest.payload.hosts.iter_mut().find(|h|h.id==id){
                 apply(host);marks=Some((host.pinned,host.last_connected_at,host.distro.clone(),host.sftp_follow_terminal_cwd));
             }

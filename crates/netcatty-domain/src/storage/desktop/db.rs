@@ -159,7 +159,12 @@ impl Startup<'_> {
     }
 }
 
-pub(super) struct Db(Database<Key>, same_file::Handle, Mutex<SystemTime>);
+// This handle is the only writer, so a record it has read cannot change behind it.
+// Opening a terminal reads over a hundred settings, and each uncached lookup can
+// decompress a multi-megabyte block. Keep only the records we ask for.
+type Records = std::collections::HashMap<Vec<u8>, Option<std::sync::Arc<[u8]>>>;
+
+pub(super) struct Db(Database<Key>, same_file::Handle, Mutex<SystemTime>, Mutex<Records>);
 impl Db {
     pub(super) fn settings_modified(&self) -> SystemTime { *self.2.lock().unwrap() }
     pub(super) fn same_directory(&self, root: &Path) -> Result<bool, DomainError> {
@@ -195,7 +200,7 @@ impl Db {
             DomainError::Storage(
                 "Close the other Netcatty window and check the original profile.".into(),
             )
-        })?, directory, Mutex::new(SystemTime::now()));
+        })?, directory, Mutex::new(SystemTime::now()), Mutex::default());
         if fresh {
             let mut batch = Writebatch::new();
             batch.put(Key(b"VERSION".to_vec()), b"1");
@@ -223,6 +228,7 @@ impl Db {
         }
         let mut options = WriteOptions::new();
         options.sync = true;
+        self.3.lock().map_err(|_| invalid())?.remove(KEY_REQUEST);
         self.0.delete(options, Key(KEY_REQUEST.to_vec())).map_err(|_| invalid())
     }
     pub(super) fn startup(&self) -> Result<Startup<'_>, DomainError> {
@@ -232,8 +238,17 @@ impl Db {
         }
         Ok(reader)
     }
-    fn raw(&self, k: Key) -> Result<Option<Vec<u8>>, DomainError> {
-        self.0.get(read_options(), k).map_err(|_| invalid())
+    fn raw(&self, k: Key) -> Result<Option<std::sync::Arc<[u8]>>, DomainError> {
+        // Hold the lock across the lookup: a commit must not publish between
+        // reading an old value and remembering it.
+        let mut records = self.3.lock().map_err(|_| invalid())?;
+        if let Some(known) = records.get(&k.0) {
+            return Ok(known.clone());
+        }
+        let name = k.0.clone();
+        let value = self.0.get(read_options(), k).map_err(|_| invalid())?.map(std::sync::Arc::from);
+        records.insert(name, value.clone());
+        Ok(value)
     }
     pub(super) fn read_optional(&self, name: &str, malformed: impl FnOnce() -> Option<String>) -> Result<Option<String>, DomainError> {
         let Some(bytes) = self.raw(key(name))? else { return Ok(None) };
@@ -278,7 +293,14 @@ impl Db {
         batch.put(Key(META.to_vec()), &metadata(&meta, delta)?);
         let mut options = WriteOptions::new();
         options.sync = true;
+        let mut records = self.3.lock().map_err(|_| invalid())?;
+        // A failed write may still have reached the log. Read these again either way.
+        for (name, _) in updates {
+            records.remove(&key(name).0);
+        }
+        records.remove(META);
         self.0.write(options, &batch).map_err(|_| invalid())?;
+        drop(records);
         // This handle excludes Electron writers. Notify other GPUI windows only
         // after the settings batch or provider change is durable.
         if updates.iter().any(|(key,_)| *key=="netcatty_settings_revision_v1" || key.starts_with("netcatty_provider_") || *key=="netcatty_convergent_sync_config_v2") {
@@ -310,6 +332,29 @@ mod tests {
             Db::open_profile(&root, true).unwrap().finish_key_request(&root, || panic!("replaced key")).unwrap();
             fs::remove_dir_all(root).unwrap();
         }
+    }
+
+    #[test]
+    fn remembered_records_follow_every_commit() {
+        let root = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+        let db = Db::open_profile(&root, false).unwrap();
+        let mut expected = 0;
+        for value in [None, Some("dark"), Some("light"), None, Some("猫")] {
+            db.commit(&[("theme", value.map(str::to_owned))]).unwrap();
+            assert_eq!(db.read("theme").unwrap().as_deref(), value);
+            assert_eq!(db.read("theme").unwrap().as_deref(), value);
+            assert_eq!(db.0.get(read_options(), key("theme")).unwrap(), value.map(encode));
+            expected = value.map_or(0, |v| encode(v).len() as u64 + "\x01theme".len() as u64);
+        }
+        // The origin byte count is itself a remembered record.
+        let meta = db.raw(Key(META.to_vec())).unwrap().unwrap();
+        let mut rest = &meta[1..];
+        varint(&mut rest).unwrap();
+        rest = &rest[1..];
+        assert_eq!(varint(&mut rest).unwrap(), expected);
+        drop(db);
+        assert_eq!(Db::open(&root).unwrap().read("theme").unwrap().as_deref(), Some("猫"));
+        fs::remove_dir_all(root).unwrap();
     }
 
     #[test]

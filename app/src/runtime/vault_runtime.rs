@@ -46,6 +46,7 @@ use netcatty_domain::models::{
     SnippetKind as DomainSnippetKind, SshKey, SyncPayload, VaultBackupInfo, VaultSnapshot,
 };
 use netcatty_domain::snippet_parameters::Template;
+use netcatty_domain::storage::EditScope;
 use netcatty_domain::{
     import_official_netcatty_backup, DomainError, FileVaultStore, KeyringSecretStore,
     MemorySecretStore, SecretStore, VaultStore, WebCryptoCompatibleCrypto,

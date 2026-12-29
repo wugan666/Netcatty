@@ -449,7 +449,7 @@ impl VaultRuntime {
         let root_dir = self.root_dir().to_path_buf();
         let native = !self.store.shares_desktop();
         let mut prune_logs = false;
-        self.store.edit_snapshot(|latest| {
+        self.store.edit_scope(EditScope::ConnectionLogs, |latest| {
             let logs = &mut latest.connection_logs;
             let previous_blobs: std::collections::HashSet<String> = logs.iter()
                 .filter(|log| if native { secret_seal::has_log_blob(log) } else { log.terminal_data.is_some() })

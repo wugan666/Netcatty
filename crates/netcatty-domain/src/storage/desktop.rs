@@ -122,6 +122,25 @@ pub(super) fn active(root: &Path) -> Option<Arc<Desktop>> {
         .filter(|(p, _)| p == root)
         .map(|(_, d)| d.clone())
 }
+/// The part of the device history that an edit needs beside the vault itself.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum EditScope {
+    Vault,
+    ConnectionLogs,
+}
+impl EditScope {
+    fn omit(self, doc: &mut Value) -> Result<(), DomainError> {
+        let fields = doc.as_object_mut().ok_or_else(invalid)?;
+        for name in ["shellHistory", "completionHistory", "completionSeededHosts", "completionHistoryCleared"] {
+            fields.remove(name);
+        }
+        if self == Self::Vault {
+            fields.remove("connectionLogs");
+        }
+        Ok(())
+    }
+}
+
 pub(super) struct Desktop {
     db: Arc<Db>,
     root: PathBuf,
@@ -260,13 +279,22 @@ impl Desktop {
         Ok(Arc::new(data))
     }
     pub(super) fn installed_doc(&self) -> Result<Value, DomainError> {
+        self.partial_doc(None)
+    }
+    /// Without the device history, or with connection logs as its only part.
+    /// `save` keeps every history record that the document leaves out.
+    pub(super) fn partial_doc(&self, only: Option<EditScope>) -> Result<Value, DomainError> {
         let mut doc = serde_json::to_value(VaultSnapshot::default()).map_err(|_| invalid())?;
         for (name, field) in LOCAL_METADATA {
             if let Some(raw) = self.db.read(name)? {
                 doc[*field] = serde_json::from_str(&raw).map_err(|_| invalid())?;
             }
         }
-        self.read_history(&mut doc)?;
+        match only {
+            None => { self.read_history(&mut doc)?; }
+            Some(EditScope::ConnectionLogs) => doc["connectionLogs"] = self.read_replay_logs()?,
+            Some(EditScope::Vault) => (),
+        }
         self.attach(&mut doc)?;
         Ok(doc)
     }
@@ -415,6 +443,23 @@ const LOCAL_METADATA: &[(&str, &str)] = &[
 ];
 
 impl FileVaultStore {
+    /// Like `edit_snapshot`, for frequent small edits. In a shared profile the
+    /// snapshot holds only the named scope, and other history stays untouched.
+    pub fn edit_scope(
+        &self,
+        scope: EditScope,
+        edit: impl FnOnce(&mut VaultSnapshot) -> Result<(), DomainError>,
+    ) -> Result<(), DomainError> {
+        let Some(data) = &self.desktop else { return self.edit_snapshot(edit) };
+        let _lock = self.write_lock()?;
+        let mut latest: VaultSnapshot = serde_json::from_value(data.partial_doc(Some(scope))?).map_err(|_| invalid())?;
+        edit(&mut latest)?;
+        latest.payload.record_populated_collections();
+        let mut doc = serde_json::to_value(&latest).map_err(|_| invalid())?;
+        scope.omit(&mut doc)?;
+        data.save(doc)
+    }
+
     pub fn vault_modified(&self) -> Option<std::time::SystemTime> {
         if let Some(data) = &self.desktop {
             return *data.vault_modified.lock().unwrap();
@@ -669,6 +714,9 @@ mod tests;
 #[cfg(test)]
 #[path = "desktop/seed_tests.rs"]
 mod seed_tests;
+#[cfg(test)]
+#[path = "desktop/scoped_edit_tests.rs"]
+mod scoped_edit_tests;
 
 fn decode(bytes: &[u8]) -> Result<String, DomainError> {
     match bytes.split_first() {

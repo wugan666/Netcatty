@@ -8,6 +8,7 @@ mod backup_transaction;
 mod desktop;
 #[cfg(any(target_os="macos",target_os="linux",windows))]
 pub use desktop::history::ChatHistory;
+pub use desktop::EditScope;
 #[cfg(any(target_os="macos",target_os="linux",windows))]
 pub use desktop::sync_handoff::{DesktopSync, Login as DesktopLogin};
 #[cfg(any(target_os = "macos", target_os = "linux", windows))]
