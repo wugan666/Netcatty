@@ -452,17 +452,17 @@ impl NetcattyShell {
     /// Cross-window settings synchronization (`11d1-134`): reloads `settings.json` when
     /// another window (e.g. `SettingsWindowView`) persists changes and fans out live runtime updates.
     pub(super) fn sync_settings_from_disk(&mut self, cx: &mut Context<Self>) {
-        let Some((root, current_mtime)) = self
+        let Some((root, current_stamp)) = self
             .settings_runtime
             .as_ref()
-            .map(|rt| (rt.root_dir().to_owned(), rt.settings_modified()))
+            .map(|rt| (rt.root_dir().to_owned(), rt.settings_stamp()))
         else {
             return;
         };
-        if current_mtime.is_none() || current_mtime == self.last_settings_mtime {
+        if current_stamp.is_none() || current_stamp == self.last_settings_stamp {
             return;
         }
-        self.last_settings_mtime = current_mtime;
+        self.last_settings_stamp = current_stamp;
         let Ok(reloaded) = SettingsRuntime::open_in_dir(root) else {
             return;
         };

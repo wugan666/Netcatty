@@ -104,6 +104,20 @@ fn disconnect_last_provider_cancels_pending_edits_even_with_auto_off() {
 }
 
 #[::core::prelude::v1::test]
+fn a_second_settings_write_in_the_same_clock_tick_is_noticed() {
+    let root = tempfile::tempdir().unwrap();
+    let mut settings = SettingsRuntime::open_in_dir(root.path().into()).unwrap();
+    let path = root.path().join("settings.json");
+    settings.update_settings(|s| s.theme = "dark".into()).unwrap();
+    let first = settings.settings_stamp().unwrap();
+    settings.update_settings(|s| s.theme = "system".into()).unwrap();
+    std::fs::File::options().write(true).open(&path).unwrap().set_modified(first.0).unwrap();
+    let second = settings.settings_stamp().unwrap();
+    assert_eq!(first.0, second.0);
+    assert_ne!(first, second);
+}
+
+#[::core::prelude::v1::test]
 fn restore_lease_expires_without_another_settings_write() {
     let root = tempfile::tempdir().unwrap();
     let (_app, shell, mut ui) = super::super::ui_test_support::offline_window(root.path());
@@ -219,7 +233,7 @@ fn online_inspection_during_edit_debounce_keeps_the_original_deadline() {
             s.sync_runtime.try_lock().unwrap().unlock_master_key("online fixture").unwrap();
             s.auto_sync_prefs = Some(Preferences {
                 restore_until: None,
-                modified: s.settings_runtime.as_ref().unwrap().settings_modified(),
+                stamp: s.settings_runtime.as_ref().unwrap().settings_stamp(),
                 connected: true,
                 auto: true,
                 minutes: 5,

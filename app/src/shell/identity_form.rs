@@ -656,7 +656,7 @@ impl NetcattyShell {
                     ) {
                         self.vault_subpages.notes.status_notice = Some(error.to_string());
                     }
-                    self.last_settings_mtime = settings.settings_modified();
+                    self.last_settings_stamp = settings.settings_stamp();
                 }
                 true
             }
@@ -671,7 +671,7 @@ impl NetcattyShell {
                     ) {
                         self.vault_subpages.notes.status_notice = Some(error.to_string());
                     }
-                    self.last_settings_mtime = settings.settings_modified();
+                    self.last_settings_stamp = settings.settings_stamp();
                 }
                 true
             }

@@ -177,8 +177,11 @@ impl SettingsRuntime {
         })
     }
 
-    pub(crate) fn settings_modified(&self) -> Option<std::time::SystemTime> {
-        fs::metadata(self.root_dir.join(SETTINGS_FILE_NAME)).ok()?.modified().ok()
+    /// The settings file's time and size. Two writes within one clock tick share
+    /// a time, so the time alone would hide the second one.
+    pub(crate) fn settings_stamp(&self) -> Option<(std::time::SystemTime, u64)> {
+        let meta = fs::metadata(self.root_dir.join(SETTINGS_FILE_NAME)).ok()?;
+        Some((meta.modified().ok()?, meta.len()))
     }
 
     pub(crate) fn message_cap_in_dir(dir: &Path) -> Option<usize> {

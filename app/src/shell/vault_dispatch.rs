@@ -536,7 +536,7 @@ impl NetcattyShell {
                             s.extras.insert("netcatty_known_hosts_view_mode_v1".into(), mode_str(kh).into());
                             s.extras.insert("netcatty_vault_snippets_view_mode_v1".into(), mode_str(scripts).into());
                         });
-                        self.last_settings_mtime = settings.settings_modified();
+                        self.last_settings_stamp = settings.settings_stamp();
                     }
                 }
                 if let Some(effect) = effect {

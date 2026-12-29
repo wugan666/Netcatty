@@ -21,6 +21,8 @@ pub struct HostViewport {
         super::VaultListItem,
         Entity<gpui_kit::component::input::InputState>,
     )>,
+    /// The inline name field was right-clicked and its drawn menu is about to take focus.
+    pub(crate) inline_name_menu: Rc<Cell<bool>>,
     pub marquee: super::marquee::Marquee,
     pub(super) bounds: [Rc<Cell<(f32, f32)>>; 5],
 }
@@ -33,6 +35,7 @@ impl Default for HostViewport {
             reveal_new_group: Cell::default(),
             sidebar_hover: Default::default(),
             inline_name: None,
+            inline_name_menu: Rc::default(),
             marquee: Default::default(),
             bounds: std::array::from_fn(|_| Rc::new(Cell::new((0., 800.)))),
         }
@@ -84,6 +87,9 @@ impl HostViewport {
             .as_ref()
             .filter(|(current, _)| current == item)?;
         let editor = field.clone();
+        // macOS and Windows show a native menu, which leaves focus in the field.
+        const MENU_IS_DRAWN: bool = !cfg!(any(target_os = "macos", target_os = "windows"));
+        let menu_takes_focus = self.inline_name_menu.clone();
         Some(
             div()
                 .id("vault-inline-name")
@@ -102,6 +108,9 @@ impl HostViewport {
                     if editor.read(cx).is_composing() {
                         cx.stop_propagation();
                     }
+                })
+                .capture_any_mouse_down(move |event, _, _| {
+                    menu_takes_focus.set(MENU_IS_DRAWN && event.button == MouseButton::Right);
                 })
                 .on_click(|_, _, cx| cx.stop_propagation())
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())

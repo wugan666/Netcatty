@@ -340,7 +340,7 @@ fn proxy_default_open_settings_updates_choices_and_never_displays_stale_ids() {
         .is_none());
     main.update(|w, cx| {
         shell.update(cx, |s, cx| {
-            s.last_settings_mtime = None;
+            s.last_settings_stamp = None;
             s.sync_settings_from_disk(cx);
             assert!(s.effective_default_proxy_profile_id().is_none());
             s.handle_vault_action(

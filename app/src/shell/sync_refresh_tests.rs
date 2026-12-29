@@ -61,7 +61,7 @@ fn merged_display_settings_refresh_open_shell_and_peer_changes_restore_defaults(
         s.sftp_default_view_mode = "list".into();
     }).unwrap();
     ui.update(|_, cx| shell.update(cx, |s, cx| {
-        s.last_settings_mtime = None;
+        s.last_settings_stamp = None;
         s.sync_settings_from_disk(cx);
     }));
     ui.run_until_parked();

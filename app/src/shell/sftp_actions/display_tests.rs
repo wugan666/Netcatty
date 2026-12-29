@@ -203,7 +203,7 @@ fn sftp_settings_refresh_preserves_open_views_and_separates_hosts() {
         .unwrap();
     ui.update(|_, cx| {
         shell.update(cx, |s, cx| {
-            s.last_settings_mtime = None;
+            s.last_settings_stamp = None;
             s.sync_settings_from_disk(cx);
             let current = s.sftp_state.left.active_tab().unwrap();
             assert_eq!(current.view_mode, SftpViewMode::List);

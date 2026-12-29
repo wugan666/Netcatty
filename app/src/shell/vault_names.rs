@@ -165,6 +165,10 @@ impl NetcattyShell {
             window,
             |shell, field, event, window, cx| match event {
                 InputEvent::Blur => {
+                    // The field's own context menu is not a reason to finish editing.
+                    if shell.vault_host_viewport.inline_name_menu.take() {
+                        return;
+                    }
                     // Like InlineRenameInput's queued blur, let cancellation or a
                     // new editor win before committing the previous value.
                     let owner = cx.weak_entity();
@@ -179,6 +183,7 @@ impl NetcattyShell {
                 _ => {}
             },
         ));
+        self.vault_host_viewport.inline_name_menu.set(false);
         self.vault_host_viewport.inline_name = Some((item, field.clone()));
         field.update(cx, |input, cx| {
             input.focus(window, cx);
@@ -793,6 +798,16 @@ mod tests {
         assert_eq!(groups(&mut ui).len(), before.len() + 1);
         menu(&mut ui, "vault-inline-name");
         assert!(ui.debug_bounds("group-menu-rename").is_none());
+        ui.run_until_parked();
+        ui.update(|w, cx| w.render_frame(cx));
+        assert!(ui.debug_bounds("vault-inline-name").is_some(), "the context menu ended the rename");
+        if !cfg!(any(target_os = "macos", target_os = "windows")) {
+            // The first Escape belongs to the drawn context menu.
+            ui.simulate_keystrokes("escape");
+            ui.run_until_parked();
+            ui.update(|w, cx| w.render_frame(cx));
+            assert!(ui.debug_bounds("vault-inline-name").is_some());
+        }
         ui.simulate_keystrokes("escape");
         assert_eq!(groups(&mut ui), before);
         menu(&mut ui, "vault-tree-group-Data");

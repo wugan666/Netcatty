@@ -31,7 +31,7 @@ impl PendingEdits {
 
 pub(super) struct Preferences {
     restore_until: Option<i64>,
-    modified: Option<std::time::SystemTime>,
+    stamp: Option<(std::time::SystemTime, u64)>,
     connected: bool,
     portable: Option<serde_json::Value>,
     portable_changed: Option<std::time::SystemTime>,
@@ -140,11 +140,11 @@ impl NetcattyShell {
         if self.sync_recovery.is_some() {
             return;
         }
-        let modified = storage.settings_modified();
+        let settings_stamp = storage.settings_stamp();
         if self
             .auto_sync_prefs
             .as_ref()
-            .is_none_or(|p| p.modified != modified || p.restore_until.is_some_and(|deadline| {
+            .is_none_or(|p| p.stamp != settings_stamp || p.restore_until.is_some_and(|deadline| {
                 !netcatty_domain::sync::evaluate_restore_in_progress(Some(deadline), now_ms).0
             }))
         {
@@ -162,7 +162,7 @@ impl NetcattyShell {
                 if prior.portable == portable {
                     prior.portable_changed
                 } else {
-                    modified
+                    settings_stamp.map(|(modified, _)| modified)
                 }
             });
             let connected_map = crate::runtime::cloud_connections::automatic(&settings, false);
@@ -172,7 +172,7 @@ impl NetcattyShell {
             self.auto_sync_prefs = Some(Preferences {
                 portable,
                 portable_changed,
-                modified,
+                stamp: settings_stamp,
                 connected: primary_provider.is_some(),
                 restore_until: settings.active_restore_deadline(now_ms),
                 auto: settings.auto_sync_enabled(),
@@ -570,7 +570,7 @@ fn online_edge_survives_runtime_contention() {
         guard.schedule.manual_success(now);
         s.auto_sync_prefs = Some(Preferences {
             restore_until: None,
-            modified: s.settings_runtime.as_ref().unwrap().settings_modified(),
+            stamp: s.settings_runtime.as_ref().unwrap().settings_stamp(),
             connected: true, auto: true, minutes: 5, portable: None, portable_changed: None,
         });
         s.pending_sync.capture_actions = Some(Vec::new());
@@ -605,7 +605,7 @@ fn sync_checks_on_visibility_not_focus() {
     let runtime = ui.update(|_, cx| shell.update(cx, |s, _| {
         s.auto_sync_prefs = Some(Preferences {
             restore_until: None,
-            modified: None, connected: true, portable: None, portable_changed: None,
+            stamp: None, connected: true, portable: None, portable_changed: None,
             auto: true, minutes: 5,
         });
         s.sync_runtime.clone()

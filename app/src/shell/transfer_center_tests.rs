@@ -1087,7 +1087,7 @@ fn folder_parallelism_is_active_at_boot_and_after_settings_refresh() {
         save_limit(limit);
         ui.update(|_, cx| {
             shell.update(cx, |s, cx| {
-                s.last_settings_mtime = None;
+                s.last_settings_stamp = None;
                 s.sync_settings_from_disk(cx);
                 assert_eq!(s.sftp_controller.transfer_concurrency(), expected);
             })

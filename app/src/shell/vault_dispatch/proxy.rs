@@ -86,7 +86,7 @@ impl NetcattyShell {
                 }) {
                     toast_error(error.to_string(), None);
                 }
-                self.last_settings_mtime = settings.settings_modified();
+                self.last_settings_stamp = settings.settings_stamp();
             }
         }
         if saving || (page.aside_open && !next.aside_open) {

@@ -709,7 +709,7 @@ fn known_hosts_silent_auto_import_after_first_visit_and_cross_window_opt_in() {
     known_hosts_toggle(dir.path(), true);
     ui.update(|_, cx| {
         shell.update(cx, |s, cx| {
-            s.last_settings_mtime = None;
+            s.last_settings_stamp = None;
             s.sync_settings_from_disk(cx);
             assert!(s.known_hosts_auto_imported);
         })

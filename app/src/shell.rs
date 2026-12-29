@@ -602,7 +602,7 @@ pub struct NetcattyShell {
     pending_quit_transfers_count: Option<usize>,
     transfers_confirmed_force_close: bool,
     is_quitting: bool,
-    last_settings_mtime: Option<std::time::SystemTime>,
+    last_settings_stamp: Option<(std::time::SystemTime, u64)>,
     pending_delete_hosts: Option<Vec<String>>,
     pending_ai_selections: HashMap<String, Vec<String>>,
 

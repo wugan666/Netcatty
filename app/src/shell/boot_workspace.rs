@@ -300,7 +300,7 @@ impl NetcattyShell {
                     .unwrap_or(false);
             }
         }
-        let last_settings_mtime = settings_runtime.as_ref().and_then(|sr| sr.settings_modified());
+        let last_settings_stamp = settings_runtime.as_ref().and_then(|sr| sr.settings_stamp());
         let app_lock_focus = AppLockFocusHandles::new(cx);
         let mcp = netcatty_transport::external_mcp_loopback::shared();
         let quick_controls = QuickControlsState {
@@ -891,7 +891,7 @@ impl NetcattyShell {
             pending_quit_transfers_count: None,
             transfers_confirmed_force_close: false,
             is_quitting: false,
-            last_settings_mtime,
+            last_settings_stamp,
             pending_delete_hosts: None,
             pending_ai_selections: HashMap::new(),
             vault_runtime,

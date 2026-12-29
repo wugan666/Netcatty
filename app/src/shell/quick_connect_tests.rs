@@ -722,7 +722,7 @@ fn p4_01_and_p4_02_sync_default_proxy_and_sftp_bookmarks_end_to_end() {
         .unwrap();
     ui.update(|_, cx| {
         shell.update(cx, |s, cx| {
-            s.last_settings_mtime = None;
+            s.last_settings_stamp = None;
             s.sync_settings_from_disk(cx);
         });
     });
