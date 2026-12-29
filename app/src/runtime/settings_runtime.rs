@@ -5,9 +5,7 @@ mod app_lock;
 pub(crate) mod release_cache;
 mod external_mcp;
 pub(crate) mod osc7337;
-#[cfg(target_os="macos")]
 mod desktop_lock;
-#[cfg(any(test, target_os = "macos"))]
 mod desktop_session;
 mod panel_preset;
 mod catty_restore;
@@ -24,7 +22,7 @@ use std::path::{Path, PathBuf};
 
 use chrono::Utc;
 use netcatty_domain::models::{
-    migrate_clipboard_image_upload_default, reconcile_inbound_auto_close_on_exit, AppSettings, KeyBinding, KeyBindingExtra,
+    migrate_clipboard_image_upload_default, AppSettings, KeyBinding, KeyBindingExtra,
     SessionRestoreSnapshot, SessionRestoreTab, SettingsDiskEnvelope, SyncConstants,
 };
 use netcatty_domain::{AppLockVerifier, DomainError, WebCryptoCompatibleCrypto};
@@ -34,12 +32,12 @@ use crate::model::{WorkTabItem, WorkTabKind};
 pub(crate) use netcatty_domain::models::SETTINGS_FILE_NAME;
 const SESSION_RESTORE_FILE_NAME: &str = "session-restore.json";
 
-/// Persists `AppSettings`, App Lock verifier, and Session Restore snapshots atomically
-/// inside the isolated `netcatty-gpui/` application data directory.
+/// Access settings, the app lock and saved sessions in the mounted profile.
 pub struct SettingsRuntime {
     root_dir: PathBuf,
     envelope: SettingsDiskEnvelope,
     view_baseline: AppSettings,
+    desktop_baseline: Option<Box<SettingsDiskEnvelope>>,
     crypto: WebCryptoCompatibleCrypto,
     session_base: parking_lot::Mutex<Option<Box<session_patch::Published>>>,
 }
@@ -68,7 +66,8 @@ impl SettingsRuntime {
 
     pub fn open_in_dir(root_dir: PathBuf) -> Result<Self, DomainError> {
         let settings_path = root_dir.join(SETTINGS_FILE_NAME);
-        let existing = settings_path.exists();
+        let shared = netcatty_domain::FileVaultStore::desktop_profile_attached(&root_dir);
+        let existing = !shared && settings_path.exists();
         let mut envelope = if existing {
             let raw = fs::read(&settings_path).map_err(|e| {
                 DomainError::Storage(format!("read {}: {e}", settings_path.display()))
@@ -130,11 +129,7 @@ impl SettingsRuntime {
             }
             env
         } else {
-            #[allow(unused_mut)]
             let mut initial = SettingsDiskEnvelope::default();
-            #[cfg(all(any(windows, target_os = "linux"), not(feature = "ui-tests")))]
-            netcatty_domain::FileVaultStore::seed_update_opt_out(&root_dir, &mut initial);
-            #[cfg(target_os="macos")]
             {
                 netcatty_domain::FileVaultStore::seed_desktop_preferences(&root_dir, &mut initial)?;
                 if let Some(config) = initial.settings.extras.get_mut("externalEditor") {
@@ -143,19 +138,6 @@ impl SettingsRuntime {
             }
             initial
         };
-        #[cfg(target_os = "macos")]
-        if netcatty_domain::FileVaultStore::desktop_update_opt_out(&root_dir)
-            && (!existing || (envelope.settings.extras.get("systemPrefs")
-                .is_none_or(|prefs| prefs.get("autoUpdateEnabled").is_none())
-                && !envelope.local_ui.contains_key("netcatty_auto_update_enabled_v1")))
-        {
-            let prefs = envelope.settings.extras.entry("systemPrefs".to_owned())
-                .or_insert_with(|| serde_json::json!({}));
-            if let Some(fields) = prefs.as_object_mut() {
-                fields.insert("autoUpdateEnabled".into(), false.into());
-            }
-        }
-        #[cfg(target_os="macos")]
         if let Some(path)=netcatty_domain::FileVaultStore::desktop_lock_path(&root_dir){
             desktop_lock::load(&path,&mut envelope)?;
         }
@@ -164,22 +146,28 @@ impl SettingsRuntime {
             *config = crate::external_editor::normalize(Some(config));
         }
         chat_preferences::adopt_legacy(&mut envelope);
-        #[cfg(target_os="macos")]
         netcatty_domain::FileVaultStore::read_desktop_ai(&root_dir, &mut envelope.settings.ai)?;
         cloud_preferences::reconcile(&root_dir,&mut envelope)?;
-        reconcile_inbound_auto_close_on_exit(&mut envelope.settings);
+        if let Some(sync)=netcatty_domain::storage::DesktopSync::at(&root_dir){
+            envelope.settings.extras.insert("syncPrefs".into(),sync.prefs());
+        }
         Ok(Self {
             root_dir,
             view_baseline: envelope.settings.clone(),
+            desktop_baseline: shared.then(|| Box::new(envelope.clone())),
             envelope,
             crypto: WebCryptoCompatibleCrypto,
             session_base: Default::default(),
         })
     }
 
-    /// The settings file's time and size. Two writes within one clock tick share
-    /// a time, so the time alone would hide the second one.
+    /// When the settings last changed, and the file's size. Two writes within one
+    /// clock tick share a time, so the time alone would hide the second one.
     pub(crate) fn settings_stamp(&self) -> Option<(std::time::SystemTime, u64)> {
+        if self.desktop_baseline.is_some() {
+            return netcatty_domain::FileVaultStore::desktop_settings_modified(&self.root_dir)
+                .map(|modified| (modified, 0));
+        }
         let meta = fs::metadata(self.root_dir.join(SETTINGS_FILE_NAME)).ok()?;
         Some((meta.modified().ok()?, meta.len()))
     }
@@ -188,15 +176,17 @@ impl SettingsRuntime {
         Self::open_in_dir(dir.to_owned()).map_or(Some(200), |settings| settings.local_message_cap())
     }
 
-    pub(crate) fn local_message_cap(&self) -> Option<usize> {
-        let config = self.settings();
-        let synced = config
+    pub(crate) fn sync_chat_history(&self) -> bool {
+        self.settings()
             .extras
             .get("syncPrefs")
             .and_then(|p| p.get("chatHistory"))
             .and_then(serde_json::Value::as_bool)
-            .unwrap_or(false);
-        (!synced).then(|| config.ai.session_message_cap())
+            .unwrap_or(false)
+    }
+
+    pub(crate) fn local_message_cap(&self) -> Option<usize> {
+        (!self.sync_chat_history()).then(|| self.settings().ai.session_message_cap())
     }
     pub fn root_dir(&self) -> &Path {
         &self.root_dir
@@ -239,7 +229,6 @@ impl SettingsRuntime {
     }
 
     pub(crate) fn panel_position(&self) -> Result<Option<String>, DomainError> {
-        #[cfg(target_os = "macos")]
         if let Some(position) = netcatty_domain::FileVaultStore::desktop_panel_position(&self.root_dir) {
             return position;
         }
@@ -247,7 +236,6 @@ impl SettingsRuntime {
     }
 
     pub(crate) fn set_panel_position(&mut self, position: &str) -> Result<(), DomainError> {
-        #[cfg(target_os = "macos")]
         if netcatty_domain::FileVaultStore::save_desktop_panel_position(&self.root_dir, position)? {
             return Ok(());
         }
@@ -262,10 +250,8 @@ impl SettingsRuntime {
     }
 
     fn privacy_value(env: &SettingsDiskEnvelope) -> Option<&serde_json::Value> {
-        let read = |key: &str| env.local_ui.get(key).or_else(|| env.settings.ai.extras.get(key));
-        // Select the key before validation. A corrupt shared policy must never fall back.
-        read("netcatty_ai_privacy_v1")
-            .or_else(|| read("netcatty_ai_external_mcp_redaction_v1"))
+        let key = "netcatty_ai_privacy_v1";
+        env.local_ui.get(key).or_else(|| env.settings.ai.extras.get(key))
     }
 
     pub(crate) fn privacy_snapshot(&self) -> Option<serde_json::Value> {
@@ -514,14 +500,16 @@ impl SettingsRuntime {
     /// Atomically persist `settings.json`.
     pub fn save(&self) -> Result<(), DomainError> {
         let mut json = serde_json::to_value(&self.envelope).map_err(|e| DomainError::Storage(e.to_string()))?;
-        #[cfg(target_os="macos")]
-        if let Some(path)=netcatty_domain::FileVaultStore::desktop_lock_path(&self.root_dir){
+        if netcatty_domain::FileVaultStore::desktop_lock_path(&self.root_dir).is_some() {
             netcatty_domain::FileVaultStore::save_desktop_ai(
                 &self.root_dir, &self.view_baseline.ai, &mut json["settings"]["ai"]
             )?;
-            desktop_lock::save(&path,&self.envelope)?;
-            json["appLockVerifier"]=serde_json::Value::Null;
-            json["settings"]["appLockEnabled"]=false.into();
+            desktop_lock::omit_from_settings(&mut json);
+        }
+        if let Some(before) = self.desktop_baseline.as_deref() {
+            if netcatty_domain::FileVaultStore::save_desktop_preferences(&self.root_dir, before, &self.envelope)? {
+                return Ok(());
+            }
         }
         netcatty_domain::storage::electron::pack_settings(&mut json)?;
         let bytes = serde_json::to_vec_pretty(&json)
@@ -684,9 +672,10 @@ impl SettingsRuntime {
         let path = self.root_dir.join(SESSION_RESTORE_FILE_NAME);
         if !latest.restore_previous_session() {
             latest.clear_session_restore()?;
-        } else {
-            #[cfg(target_os = "macos")]
-            latest.seed_desktop_session(&path)?;
+        } else if netcatty_domain::FileVaultStore::desktop_profile_attached(&self.root_dir) {
+            return Ok(netcatty_domain::FileVaultStore::desktop_session_restore(&self.root_dir)?
+                .and_then(|raw| desktop_session::convert(&raw))
+                .unwrap_or_else(|| SessionRestoreSnapshot { workspaces: Default::default(), saved_at_ms: 0, active_tab_id: None, tabs: Vec::new() }));
         }
         if !latest.restore_previous_session() || !path.exists() {
             return Ok(SessionRestoreSnapshot { workspaces: Default::default(), saved_at_ms: 0, active_tab_id: None, tabs: Vec::new() });
@@ -752,8 +741,9 @@ impl SettingsRuntime {
 
     pub fn clear_session_restore(&self) -> Result<(), DomainError> {
         self.session_base.lock().take();
-        #[cfg(target_os = "macos")]
-        self.finish_desktop_session_import()?;
+        if netcatty_domain::FileVaultStore::desktop_profile_attached(&self.root_dir) {
+            return netcatty_domain::FileVaultStore::save_desktop_session_restore(&self.root_dir, None);
+        }
         let path = self.root_dir.join(SESSION_RESTORE_FILE_NAME);
         match fs::remove_file(&path) {
             Ok(()) => Ok(()),
