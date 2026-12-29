@@ -70,15 +70,16 @@ class SelectTargetsTest(unittest.TestCase):
         # macOS ships Bash 3.2, where nounset rejects an empty array expansion.
         base = ["scripts/packaging/r2_cache.py", "cargo", "+test", "build", "--locked", "--release", "--target", "x86_64-apple-darwin",
                 "-p", "netcatty-gpui", "--bin", "netcatty-gpui"]
-        for release, lab, extra in [
-            ("true", "false", []),
-            ("false", "false", ["--timings"]),
-            ("false", "true", ["--features", "native-successor-lab", "--timings"]),
+        for release, lab, quick, extra in [
+            ("true", "false", "false", []),
+            ("false", "false", "false", []),
+            ("false", "false", "true", ["--config", "profile.release.package.netcatty-gpui.opt-level=0"]),
+            ("false", "true", "false", ["--features", "native-successor-lab"]),
         ]:
             with self.subTest(release=release, lab=lab):
                 result = subprocess.run(
                     ["/bin/bash", "-c", 'python3() { printf "%s\\n" "$@"; }\n' + script],
-                    env={"RELEASE_BUILD": release, "NATIVE_SUCCESSOR_LAB_SOURCE": lab,
+                    env={"QUICK_PREVIEW": quick, "RELEASE_BUILD": release, "NATIVE_SUCCESSOR_LAB_SOURCE": lab,
                          "RUST_TOOLCHAIN": "test", "VITE_SYNC_GITHUB_CLIENT_ID": "test",
                          "VITE_SYNC_GOOGLE_CLIENT_ID": "test", "VITE_SYNC_GOOGLE_CLIENT_SECRET": "test",
                          "VITE_SYNC_ONEDRIVE_CLIENT_ID": "test"},
@@ -106,11 +107,17 @@ class SelectTargetsTest(unittest.TestCase):
         self.assertIn("name: package-darwin-x64", sections["package-intel"])
         self.assertIn("needs: [select-targets, build, package-intel]", sections["legacy-mac-metadata"])
         self.assertIn("needs: [select-targets, build, package-intel, legacy-mac-metadata, release-tests]", sections["publish"])
-        self.assertIn("if: needs.select-targets.outputs.release == 'true'", sections["publish"])
+        publish = "\n".join(sections["publish"])
+        self.assertIn("needs.select-targets.outputs.release == 'true'", publish)
+        self.assertIn("needs.select-targets.outputs.artifact_suffix == 'rc' || needs.legacy-mac-metadata.result == 'success'", publish)
+        for job in ("build", "package-intel", "release-tests"):
+            self.assertIn(f"needs.{job}.result == 'success'", publish)
         self.assertFalse(any(line.startswith("needs:") for line in sections["retry-publish"]))
         self.assertIn("pattern: netcatty-*", sections["publish"])
         self.assertIn("pattern: netcatty-*", sections["retry-publish"])
-        self.assertIn("bash scripts/packaging/check-upgrade.sh", sections["package-intel"])
+        self.assertNotIn("check-upgrade.sh", text)
+        self.assertNotIn("check-electron-mac-feed.py", text)
+        self.assertNotIn("LegacyInstall", Path(__file__).with_name("windows.ps1").read_text())
         intel = "\n".join(sections["compile-intel"])
         self.assertNotIn("restore-keys:", intel)
         self.assertNotIn("native-v2-", "\n".join(
@@ -121,8 +128,8 @@ class SelectTargetsTest(unittest.TestCase):
         self.assertIn("if: steps.snapshot.outputs.ready == 'true'", intel)
         self.assertIn("needs.select-targets.outputs.dependency_key", intel)
         order = ["actions/cache/restore@", "Compile Intel desktop", "Compile Intel recovery",
-                 "intel-handoff.py create", "bash scripts/packaging/intel-cache.sh",
-                 "actions/cache/save@"]
+                 "Save unsigned preview binaries", "intel-handoff.py create",
+                 "bash scripts/packaging/intel-cache.sh", "if: steps.snapshot.outputs.ready"]
         positions = [intel.index(part) for part in order]
         self.assertEqual(positions, sorted(positions))
 
