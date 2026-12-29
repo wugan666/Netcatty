@@ -1345,6 +1345,9 @@ fn automatic_sync_refreshes_an_applied_download_and_reports_the_failing_mirror()
         let vault = s.vault_runtime.as_mut().unwrap();
         vault.replace_payload(local.clone()).unwrap();
         let settings = s.settings_runtime.as_mut().unwrap();
+        settings.update_settings(|s| {
+            s.extras.insert("syncPrefs".into(), serde_json::json!({"autoSyncEnabled":true}));
+        }).unwrap();
         let github = SyncProviderCredentials {
             github_api_base: gist_url, github_gist_id: "gist-mock-1".into(),
             github_token: "fixture".into(), ..Default::default()

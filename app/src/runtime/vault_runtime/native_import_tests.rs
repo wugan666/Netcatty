@@ -315,8 +315,19 @@ fn moves_a_native_profile_into_the_installed_one() {
         &["native", "import-only", "reopen-only"][..],
     ] {
         let home = tempfile::tempdir().unwrap();
+        let program = if cfg!(windows) {
+            // Windows ignores these variables. A portable copy has its own data.
+            fs::create_dir_all(home.path().join("data")).unwrap();
+            fs::create_dir_all(home.path().join("resources")).unwrap();
+            fs::write(home.path().join("resources/netcatty-package"), "").unwrap();
+            let program = home.path().join("netcatty-test.exe");
+            fs::copy(std::env::current_exe().unwrap(), &program).unwrap();
+            program
+        } else {
+            std::env::current_exe().unwrap()
+        };
         for step in steps {
-            let mut child = Process::new(std::env::current_exe().unwrap());
+            let mut child = Process::new(&program);
             child.args(["--exact", std::thread::current().name().unwrap(), "--ignored", "--nocapture"]).env(STEP, step);
             for name in ["XDG_CONFIG_HOME", "XDG_DATA_HOME", "APPDATA", "LOCALAPPDATA"] {
                 let dir = home.path().join(name);
