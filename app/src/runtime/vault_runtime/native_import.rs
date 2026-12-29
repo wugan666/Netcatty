@@ -7,6 +7,8 @@ use super::cloud_provider_preferences::map_secrets;
 use super::*;
 use crate::runtime::cloud_connections::{self, Connection, SyncProviderCredentials};
 use crate::runtime::settings_runtime::{write_atomic, SettingsRuntime};
+use netcatty_domain::credentials::normalize_known_host_key;
+use netcatty_domain::models::KnownHost;
 use netcatty_domain::default_key_passphrases::{DefaultKeyPassphraseFile, SECRET_SLOT};
 use netcatty_domain::storage::{DesktopSync, Device, ProfileSecrets};
 use netcatty_domain::sync::{carry_forward_sync_deletions, merge_sync_payloads};
@@ -508,10 +510,14 @@ fn merge(mine: SyncPayload, mut theirs: SyncPayload) -> SyncPayload {
         host.last_connected_at = connected.get(host.id.as_str()).copied();
     }
     // Trust decisions never travel through synchronization, so merge them here.
-    let mut seen = HashSet::new();
+    // Several rows for one server are a dispute the user has to settle. Keep the
+    // native rows as they are and add only servers this side does not know.
+    let selector = |row: &KnownHost| normalize_known_host_key(&row.hostname, row.port, &row.key_type);
+    let known: HashSet<_> = mine.known_hosts.iter().map(selector).collect();
     let mut ids = HashSet::new();
-    merged.known_hosts = mine.known_hosts.into_iter().chain(theirs.known_hosts)
-        .filter(|row| seen.insert((row.hostname.to_lowercase(), row.port, row.key_type.clone())) && ids.insert(row.id.clone()))
+    merged.known_hosts = mine.known_hosts.into_iter()
+        .chain(theirs.known_hosts.into_iter().filter(|row| !known.contains(&selector(row))))
+        .filter(|row| ids.insert(row.id.clone()))
         .collect();
     let mut seen = HashSet::new();
     let mut ids = HashSet::new();

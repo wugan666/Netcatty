@@ -92,7 +92,7 @@ impl VaultRuntime {
         incoming.hosts=result.hosts.iter().cloned().map(sanitize_host).collect();
         let mut changes=Vec::new();
         let before=self.snapshot.payload.clone();
-        let saved=self.stage_host_payload_secrets(&mut incoming,&mut changes).and_then(|()| {
+        let saved=self.stage_host_payload_secrets(&mut incoming,&mut changes,false).and_then(|()| {
             for group in &result.groups {
                 if !group.is_empty() && !self.snapshot.payload.custom_groups.contains(group) {
                     self.snapshot.payload.custom_groups.push(group.clone());
@@ -178,7 +178,7 @@ impl VaultRuntime {
         let mut changes = Vec::new();
         let before = self.snapshot.payload.clone();
         let saved = self
-            .stage_host_payload_secrets(&mut incoming, &mut changes)
+            .stage_host_payload_secrets(&mut incoming, &mut changes, false)
             .and_then(|()| {
                 for group in &result.groups {
                     if !group.is_empty() && !self.snapshot.payload.custom_groups.contains(group) {
@@ -409,13 +409,9 @@ impl VaultRuntime {
             ),
             ..Default::default()
         };
-        let original = std::cell::RefCell::new(None);
         let snapshot = self.store.restore_with_settings(path, expected, source_key.as_ref(),
             || self.local_backup_key(), self.local_backup_retention(), versions,
-            |payload| {
-                original.replace(payload.raw_settings_json.clone());
-                self.collect_backup_settings(payload, true)
-            }, |latest, snapshot| {
+            |payload| self.collect_backup_settings(payload, true), |latest, snapshot| {
             if from_electron {
                 self.protect_provider_preferences(&mut snapshot.payload)?;
                 for group in &mut snapshot.payload.group_configs {
@@ -435,9 +431,9 @@ impl VaultRuntime {
                     |id| self.cloud_credentials::<String>(&format!("ai-search/{id}"))
                         .map(|value| value.is_some_and(|key| !key.trim().is_empty())),
                 )?;
-                let mut live = latest.payload.raw_settings_json.clone();
-                netcatty_domain::cloud_preferences::keep_tool_authority(original.borrow().as_ref(), &mut live);
-                netcatty_domain::cloud_preferences::prepare_local_restore(live.as_ref(), wire);
+                netcatty_domain::cloud_preferences::prepare_local_restore(
+                    latest.payload.raw_settings_json.as_ref(), wire,
+                );
                 snapshot.payload.settings = wire.as_ref()
                     .and_then(|value| serde_json::from_value(value.clone()).ok());
             }

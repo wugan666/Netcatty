@@ -71,6 +71,10 @@ fn merge_keeps_the_native_trust_decision_for_the_same_server() {
     let merged = merge(mine, theirs);
     let keys: Vec<_> = merged.known_hosts.iter().map(|k| (k.id.as_str(), k.public_key.as_str())).collect();
     assert_eq!(keys, [("1", "native"), ("3", "electron")]);
+
+    // An unresolved dispute must stay one, or a changed key would look trusted.
+    let mine = SyncPayload { known_hosts: vec![key("1", "a", "x"), key("2", "[A]", "y")], ..Default::default() };
+    assert_eq!(merge(mine, Default::default()).known_hosts.len(), 2);
 }
 
 #[test]

@@ -153,9 +153,6 @@ const AI_PREFERENCES: &[&str] = &[
 ];
 pub type Fields = BTreeMap<String, Value>;
 
-const TOOL_AUTHORITY: [&str; 4] =
-    ["globalPermissionMode", "hostPermissions", "commandBlocklist", "toolIntegrationMode"];
-
 /// A portable settings object must not authorize tools on either device.
 pub fn omit_tool_authority(wire: &mut Value) {
     if let Some(fields) = wire.as_object_mut() {
@@ -164,26 +161,15 @@ pub fn omit_tool_authority(wire: &mut Value) {
         fields.retain(|key, _| !key.starts_with("netcatty_ai_external_mcp_"));
     }
     if let Some(ai) = wire.get_mut("ai").and_then(Value::as_object_mut) {
-        for key in TOOL_AUTHORITY {
+        for key in ["globalPermissionMode", "hostPermissions", "commandBlocklist", "toolIntegrationMode"] {
             ai.remove(key);
-        }
-    }
-}
-
-/// The protective copy of a restore has no tool authority. The live vault can
-/// still be its only record, so put it back before the restored one replaces it.
-pub fn keep_tool_authority(original: Option<&Value>, live: &mut Option<Value>) {
-    for key in TOOL_AUTHORITY {
-        if let Some(value) = original.and_then(|wire| wire["ai"].get(key)) {
-            let wire = live.get_or_insert_with(|| Value::Object(Map::new()));
-            put(wire, &format!("ai/{key}"), value.clone(), false);
         }
     }
 }
 
 // A matching agent ID on another machine need not identify the same executable.
 const LOCAL_AI: &[&str] = &[
-    TOOL_AUTHORITY[0], TOOL_AUTHORITY[1], TOOL_AUTHORITY[2], TOOL_AUTHORITY[3],
+    "globalPermissionMode", "hostPermissions", "commandBlocklist", "toolIntegrationMode",
     "externalAgents", "defaultAgentId", "agentProviderMap", "agentModelMap", "agentThinkingMap",
 ];
 

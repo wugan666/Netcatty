@@ -24,6 +24,9 @@ mod tests {
         FileVaultStore::connect_installed_desktop().unwrap();
         let mut vault = VaultRuntime::open_in_dir(root.clone(), true).unwrap();
         assert!(vault.store.shares_desktop());
+        // The installed Linux provider store must reject unsealed credentials.
+        let field = crate::chrome::settings::tab_ai::decrypt_secret_field("unsealed");
+        assert!(field.unread && field.value.is_none());
         let empty = vault.cloud_payload_with_chats(true).unwrap();
         assert_eq!(empty.ai_sessions, Some(vec![]));
         let mut incoming = empty.clone();
@@ -610,14 +613,18 @@ mod tests {
             std::process::exit(73);
         }
         vault.set_local_backup_retention(1).unwrap();
+        // Tool authority belongs to local settings, not the portable vault snapshot.
+        SettingsRuntime::open_in_dir(dir.clone()).unwrap().update_settings(|s| {
+            s.ai.global_permission_mode = "observer".into();
+            s.ai.command_blocklist = Some(vec!["blocked".into()]);
+        }).unwrap();
         let snap = |settings| serde_json::from_value::<VaultSnapshot>(json!({"payload":{"settings":settings}})).unwrap();
         vault.store.save_snapshot(&snap(json!({"theme":"dark","noteFontSize":19,
             "ai":{"globalPermissionMode":"auto","commandBlocklist":[]}}))).unwrap();
         let src = vault.store.create_backup("manual", 10, &key).unwrap().unwrap();
         fs::rename(src, &path).unwrap();
         let bytes = fs::read(&path).unwrap();
-        vault.store.save_snapshot(&snap(json!({"terminalFontSize":23,
-            "ai":{"globalPermissionMode":"observer","commandBlocklist":["blocked"]}}))).unwrap();
+        vault.store.save_snapshot(&snap(json!({"terminalFontSize":23}))).unwrap();
         let proof = dir.join("catty-summary-generations-v1");
         let old = fs::read(vault.store.vault_file_path()).unwrap();
         fs::write(&proof, b"blocked").unwrap();
@@ -641,7 +648,10 @@ mod tests {
         fs::write(&path, bytes).unwrap();
         vault.reopen().unwrap().restore_local_backup(&path).unwrap();
         let rollback = vault.store.read_backup(&saved.path, &key).unwrap();
-        assert_eq!(rollback.payload.raw_settings_json.unwrap()["terminalFontSize"], 23.0);
+        let settings = rollback.payload.raw_settings_json.unwrap();
+        assert_eq!(settings["terminalFontSize"], 23.0);
+        assert!(settings["ai"].get("globalPermissionMode").is_none());
+        assert!(settings["ai"].get("commandBlocklist").is_none());
         fs::remove_dir_all(dir).unwrap();
     }
 
@@ -1115,6 +1125,27 @@ mod tests {
         assert!(disk.payload().hosts[0].identity_file_id.is_none());
         assert!(disk.payload().identities[0].key_id.is_none());
         assert_eq!(disk.load_secret(&secret_key).unwrap(), None);
+    }
+
+    #[test]
+    fn additive_host_imports_leave_existing_identity_passwords_intact() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut vault = VaultRuntime::open_in_dir(dir.path().into(), true).unwrap();
+        vault.replace_payload(serde_json::from_value(serde_json::json!({
+            "identities":[{"id":"i","label":"saved","username":"ops","authMethod":"password",
+                "created":1,"password":"fixture"}]
+        })).unwrap()).unwrap();
+
+        vault.import_from_str(ImportFormat::Csv, "Label,Hostname\nFirst,one.invalid\n").unwrap();
+        let mut reopened = vault.reopen().unwrap();
+        assert_eq!(reopened.identity_password(&reopened.payload().identities[0]).unwrap().as_deref(), Some("fixture"));
+        reopened.agent_import_hosts(ImportFormat::Csv, "Label,Hostname\nSecond,two.invalid\n", true, false).unwrap();
+        let mut saved = reopened.reopen().unwrap();
+        assert_eq!(saved.payload().hosts.len(), 2);
+        assert_eq!(saved.identity_password(&saved.payload().identities[0]).unwrap().as_deref(), Some("fixture"));
+
+        saved.replace_payload(SyncPayload::default()).unwrap();
+        assert_eq!(saved.load_secret("identity:password:i").unwrap(), None);
     }
 
     #[test]
