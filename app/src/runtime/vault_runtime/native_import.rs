@@ -548,7 +548,12 @@ fn copy_file(from: &Path, to: &Path) -> Result<(), DomainError> {
     if let Some(parent) = to.parent() {
         fs::create_dir_all(parent).map_err(io)?;
     }
+    // Keep the private file modes on Unix. The size Windows reports for its own
+    // copy depends on a callback that not every implementation calls.
+    #[cfg(unix)]
     let size = fs::copy(from, to).map_err(io)?;
+    #[cfg(windows)]
+    let size = std::io::copy(&mut fs::File::open(from).map_err(io)?, &mut fs::File::create(to).map_err(io)?).map_err(io)?;
     let after = fs::metadata(from).map_err(io)?;
     if size != before.len() || after.len() != before.len() || after.modified().ok() != before.modified().ok() {
         return Err(DomainError::Storage(format!("{} changed while it was copied", from.display())));
