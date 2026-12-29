@@ -338,8 +338,11 @@ mod tests {
         let first = accept(&mut ui);
         click(&mut ui,"root-tab-vault");
         assert_eq!(ui.read(|cx|shell.read(cx).active_tab_id.clone()),work);
-        // Number-shortcut route switches the tab underneath the global result dialog.
+        // Number shortcuts stay out of the global result dialog as well.
         ui.simulate_keystrokes(if cfg!(target_os = "macos") { "cmd-1" } else { "ctrl-1" });
+        assert_eq!(ui.read(|cx|shell.read(cx).active_tab_id.clone()),work);
+        // The dialog must survive a tab change that happens underneath it.
+        ui.update(|w,cx| shell.update(cx,|s,cx| s.select_tab(VAULT_TAB_ID.into(),w,cx)));
         ui.update(|w,cx|w.render_frame(cx));
         assert_eq!(ui.read(|cx|shell.read(cx).active_tab_id.clone()), VAULT_TAB_ID);
         assert!(ui.debug_bounds("terminal-connection-dialog").is_some());

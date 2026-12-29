@@ -158,7 +158,15 @@ impl NetcattyShell {
             if page && !shell.app_locked
                 && window.focus_lost_restore_target(cx).as_ref() == Some(&shell.focus_handle)
             {
-                shell.focus_handle.focus(window, cx);
+                // A closing dialog returns focus to its opener only while nothing else
+                // holds it. Let that run first and take over just what is left.
+                cx.defer_in(window, |shell, window, cx| {
+                    if !shell.app_locked
+                        && window.focused(cx).is_none_or(|focus| !focus.is_rendered(window))
+                    {
+                        shell.focus_handle.focus(window, cx);
+                    }
+                });
             }
         }));
         subscriptions.push(cx.on_app_quit(|shell, cx| {
