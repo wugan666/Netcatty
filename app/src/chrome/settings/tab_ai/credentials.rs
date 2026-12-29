@@ -29,7 +29,8 @@ pub(super) fn editor_credential_store(_cx: &App) -> std::sync::Arc<dyn SecretSto
 
 pub(crate) fn default_credential_store() -> std::sync::Arc<dyn SecretStore> {
     let native = std::sync::Arc::new(netcatty_domain::storage::ProfileSecrets::current("ai"));
-    #[cfg(target_os="macos")]
+    // Provider keys are fields of the shared profile on every platform. A key
+    // sealed for the native store would be refused there and unreadable here.
     if let Ok(store) = netcatty_domain::FileVaultStore::default_isolated() {
         return store.vault_secrets(native);
     }

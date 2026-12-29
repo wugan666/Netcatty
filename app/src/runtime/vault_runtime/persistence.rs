@@ -360,9 +360,7 @@ impl VaultRuntime {
     }
 
     pub(super) fn cloud_credentials_key(&self, provider:&str) -> String {
-        use sha2::{Digest,Sha256};
-        let path=self.root_dir().canonicalize().unwrap_or_else(|_|self.root_dir().to_owned());
-        format!("cloud-credentials/{:x}/{provider}",Sha256::digest(path.as_os_str().as_encoded_bytes()))
+        cloud_credentials_key(self.root_dir(),provider)
     }
 
     pub fn store_cloud_credentials<T:serde::Serialize>(&self, provider:&str, credentials:&T)->Result<(),DomainError>{
@@ -941,3 +939,10 @@ impl VaultRuntime {
 
 #[cfg(test)]
 mod highlight_tests;
+
+/// Cloud credentials belong to one profile directory, not to the device alone.
+pub(super) fn cloud_credentials_key(root: &Path, provider: &str) -> String {
+    use sha2::{Digest, Sha256};
+    let path = root.canonicalize().unwrap_or_else(|_| root.to_owned());
+    format!("cloud-credentials/{:x}/{provider}", Sha256::digest(path.as_os_str().as_encoded_bytes()))
+}

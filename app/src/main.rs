@@ -60,6 +60,19 @@ fn profile_failed() -> ! {
     show_startup_error("Netcatty could not open the local vault or settings.\n\nNetcatty 无法读取本地资料库或设置。")
 }
 
+#[cfg(all(any(windows, target_os = "linux"), not(feature = "ui-tests")))]
+fn import_failed() -> ! {
+    show_startup_error("Netcatty could not move the data of the previous version. That data has not been changed, and you can keep using the previous version. Close other Netcatty windows, then start Netcatty again to retry.\n\n没能把旧版本的数据搬过来。旧版本的数据没有被改动，仍可继续使用旧版本。请先关闭其他 Netcatty 窗口，再重新打开重试。")
+}
+
+#[cfg(all(any(windows, target_os = "linux"), not(feature = "ui-tests")))]
+fn import_incomplete(items: &str, cx: &mut gpui_kit::App) {
+    let dialog = rfd::AsyncMessageDialog::new().set_title("Netcatty")
+        .set_description(format!("Your data has been moved. These items could not be moved and need to be set up again: {items}\n\n数据已经搬好。以下内容没能搬过来，需要重新设置：{items}"))
+        .set_level(rfd::MessageLevel::Warning).show();
+    cx.spawn(async move |_| { dialog.await; }).detach();
+}
+
 #[cfg(not(feature = "ui-tests"))]
 fn show_startup_error(message: &str) -> ! {
     rfd::MessageDialog::new().set_title("Netcatty")

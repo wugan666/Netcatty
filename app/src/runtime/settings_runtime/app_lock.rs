@@ -68,7 +68,7 @@ impl SettingsRuntime {
                 .is_some_and(|v| self.crypto.verify_app_lock(password, v))
     }
 
-    fn update_lock(
+    pub(super) fn update_lock(
         &mut self,
         update: impl FnOnce(&mut SettingsDiskEnvelope) -> Result<(), DomainError>,
     ) -> Result<(), DomainError> {

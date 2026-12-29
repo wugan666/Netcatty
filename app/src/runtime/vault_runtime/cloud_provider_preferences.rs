@@ -7,7 +7,7 @@ use crate::chrome::settings::tab_ai::{
 use crate::runtime::settings_runtime::SettingsRuntime;
 use serde_json::Value;
 
-fn map_secrets(
+pub(super) fn map_secrets(
     provider: &mut Value,
     mut convert: impl FnMut(&str) -> Result<String, DomainError>,
 ) -> Result<(), DomainError> {

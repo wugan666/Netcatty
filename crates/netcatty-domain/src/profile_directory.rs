@@ -76,6 +76,26 @@ pub(crate) fn electron_directory() -> Option<PathBuf> {
     Some(windows_profile()?.1.clone())
 }
 
+/// Native builds before the shared profile kept their own directory. Only the
+/// one-time import reads it.
+#[cfg(windows)]
+pub fn previous_native_directory() -> Option<PathBuf> {
+    if profile_detached() { return None; }
+    let (root, _) = windows_profile()?;
+    // A portable data folder contained the native one. Installed copies
+    // kept it next to the Electron profile.
+    if dirs::config_dir().map(|base| base.join("netcatty")).as_ref() == Some(root) {
+        return Some(root.with_file_name("netcatty-gpui"));
+    }
+    Some(root.join("netcatty-gpui"))
+}
+
+#[cfg(target_os = "linux")]
+pub fn previous_native_directory() -> Option<PathBuf> {
+    if profile_detached() { return None; }
+    dirs::data_dir().map(|base| base.join("netcatty-gpui"))
+}
+
 #[cfg(any(windows, test))]
 fn portable_directory(executable: &Path, launcher: Option<&str>) -> Option<PathBuf> {
     let base = executable.parent()?;

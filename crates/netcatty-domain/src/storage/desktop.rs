@@ -426,6 +426,17 @@ impl FileVaultStore {
         browser::lock_record(root)
     }
 
+    /// Return once no Electron process has the shared databases open.
+    #[cfg(any(windows, target_os = "linux"))]
+    pub fn wait_for_desktop_exit(root: &Path) -> Result<(), DomainError> {
+        let held = |path: &str| root.join(path).join("LOCK").try_exists().map_err(|_| invalid());
+        if held("Local Storage/leveldb")? {
+            let chats = held(indexed_db::PATH)?;
+            indexed_db::wait_for_handoff(root, chats).map_err(|_| invalid())?;
+        }
+        Ok(())
+    }
+
     pub fn connect_installed_desktop() -> Result<(), DomainError> {
         let local = crate::profile_directory::profile_directory().ok_or_else(invalid)?;
         // Settings or update validation may have failed after LevelDB was

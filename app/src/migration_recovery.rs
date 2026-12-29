@@ -1,5 +1,7 @@
 //! Keep storage out of the shell until the installed profile is authorized.
 use crate::runtime::{settings_runtime::SettingsRuntime, vault_runtime::VaultRuntime};
+#[cfg(any(windows, target_os = "linux"))]
+use crate::runtime::vault_runtime::native_import;
 use gpui_kit::*;
 use netcatty_domain::{FileVaultStore, profile_directory::{probe_profile, set_profile_detached}};
 use std::time::Duration;
@@ -20,12 +22,24 @@ fn check(authorized: Option<Recheck>) -> Result<Route, netcatty_domain::DomainEr
     if authorized.is_none() && FileVaultStore::desktop_password_required()? {
         return Ok(Route::Locked);
     }
+    let import = native_import::pending()?;
+    if let Some(import) = &import {
+        import.backup()?;
+    }
     FileVaultStore::connect_installed_desktop()?;
     // The Chromium writer may have held the database while the lock changed.
     if let Some(recheck) = authorized {
         recheck()?;
     } else if FileVaultStore::desktop_password_required()? {
         return Ok(Route::Locked);
+    }
+    if let Some(import) = import {
+        let open = !FileVaultStore::desktop_password_required()?;
+        import.run()?;
+        // The earlier native profile may have had an app lock of its own.
+        if open && FileVaultStore::desktop_password_required()? {
+            return Ok(Route::Locked);
+        }
     }
     open_profile().map(Route::Ready)
 }
@@ -104,11 +118,17 @@ pub(super) fn load(boot: Boot, authorized: Option<(Zeroizing<String>, Recheck)>,
                     set_profile_detached(false);
                     cx.set_global(prepared);
                     boot(fallback, pass, cx);
+                    #[cfg(any(windows, target_os = "linux"))]
+                    if let Some(skipped) = native_import::take_notice() {
+                        crate::import_incomplete(&skipped, cx);
+                    }
                 }
                 #[cfg(any(windows, target_os = "linux"))]
                 Ok(Route::Locked) => crate::locked_import::show(boot, fallback, cx),
                 #[cfg(target_os = "macos")]
                 Err(reason) => crate::launch_failed(reason),
+                #[cfg(any(windows, target_os = "linux"))]
+                Err(_) if native_import::failed() => crate::import_failed(),
                 #[cfg(any(windows, target_os = "linux"))]
                 Err(_) => crate::profile_failed(),
             }

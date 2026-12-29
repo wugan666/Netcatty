@@ -253,6 +253,11 @@ impl ProfileSecrets {
         let name = format!("{:x}", Sha256::digest(Self::context(namespace, key).as_bytes()));
         root.join("credentials").join(name)
     }
+    /// The name under `credentials`, for code that has to tell slots apart.
+    pub fn file_name(namespace: &str, key: &str) -> String {
+        Self::slot_path(Path::new(""), namespace, key)
+            .file_name().unwrap_or_default().to_string_lossy().into_owned()
+    }
     fn location(&self, key: &str) -> Result<(PathBuf, String), DomainError> {
         Ok((Self::slot_path(&self.device()?.root, self.namespace, key), Self::context(self.namespace, key)))
     }

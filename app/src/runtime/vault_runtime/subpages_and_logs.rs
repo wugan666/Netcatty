@@ -440,7 +440,7 @@ impl VaultRuntime {
 
     /// Apply retention to the latest records under the vault lock. Another
     /// window may have starred a replay or deleted the session in the meantime.
-    fn edit_history(
+    pub(super) fn edit_history(
         &mut self,
         edit: impl FnOnce(&mut Vec<ConnectionLog>) -> Result<bool, DomainError>,
     ) -> Result<(), DomainError> {

@@ -42,7 +42,7 @@ impl VaultRuntime {
         self.portable_collections(true, &Default::default())
     }
 
-    fn portable_collections(&self, include_chats: bool, omit: &std::collections::HashSet<String>) -> Result<SyncPayload, DomainError> {
+    pub(super) fn portable_collections(&self, include_chats: bool, omit: &std::collections::HashSet<String>) -> Result<SyncPayload, DomainError> {
         let _guard = self.host_credential_lock()?;
         let mut payload = self.export_collections(false, include_chats, omit)?;
         netcatty_domain::importers::managed_sources::strip_managed_sources(&mut payload);

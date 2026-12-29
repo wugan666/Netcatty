@@ -6,6 +6,8 @@ pub(crate) mod release_cache;
 mod external_mcp;
 pub(crate) mod osc7337;
 mod desktop_lock;
+#[cfg(any(windows, target_os = "linux"))]
+mod native_import;
 mod desktop_session;
 mod panel_preset;
 mod catty_restore;
