@@ -53,13 +53,13 @@ pub(super) fn seed(db: &dyn Reader, settings: &mut AppSettings) -> Result<(), Do
                 *flag = safe.into();
             }
         }
-        if let Some(rules) = fields.get_mut("keywordHighlightRules").and_then(Value::as_array_mut) {
-            rules.retain(|rule| {
-                let keep = crate::models::KeywordHighlightRule::deserialize(rule).is_ok();
-                if !keep { db.malformed(); }
-                keep
-            });
-        }
+    }
+    if let Some(rules) = fields.get_mut("keywordHighlightRules").and_then(Value::as_array_mut) {
+        rules.retain(|rule| {
+            let keep = crate::models::KeywordHighlightRule::deserialize(rule).is_ok();
+            if !keep { db.malformed(); }
+            keep
+        });
     }
     // This default changed from off to on. Adopt it once; a user who turned
     // it off afterwards has the marker and keeps that choice.
@@ -115,6 +115,8 @@ fn normalize(prefs: &mut TerminalSettings) {
             key.as_str(),
             "contextChipsEnabled"
                 | "rendererType"
+                | "hibernateReplayChunkBytes"
+                | "hibernatePreferWasmSerialize"
                 | "linkBrowser"
                 | "rightClickLongPressMenu"
                 | "systemManagerProcessRefreshInterval"
