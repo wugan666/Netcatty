@@ -2,10 +2,10 @@
 //! snippet, release, retention, and apply-marker seeding (macOS, Linux, Windows).
 use super::*;
 
-struct SeedFixture(PathBuf);
+pub(super) struct SeedFixture(pub(super) PathBuf);
 
 impl SeedFixture {
-    fn new(values: &[(&str, &str)]) -> Self {
+    pub(super) fn new(values: &[(&str, &str)]) -> Self {
         let root = std::env::temp_dir()
             .canonicalize()
             .unwrap()
@@ -19,12 +19,76 @@ impl SeedFixture {
     fn db(&self) -> Db {
         Db::open(&self.0).unwrap()
     }
+
+    pub(super) fn store(&self) -> FileVaultStore {
+        let root_dir = self.0.join("native");
+        let memory = Arc::new(MemorySecretStore::default());
+        let desktop = Desktop::open(self.0.clone(), &root_dir, memory.clone(), memory)
+            .unwrap()
+            .unwrap();
+        FileVaultStore {
+            desktop: Some(desktop),
+            root_dir,
+            device: None,
+        }
+    }
 }
 
 impl Drop for SeedFixture {
     fn drop(&mut self) {
         let _ = fs::remove_dir_all(&self.0);
     }
+}
+
+#[test]
+fn managed_ssh_sources_and_host_links_round_trip_in_same_desktop_batch() {
+    let key = "netcatty_managed_sources_v1";
+    let source = json!([{"id":"selected","type":"ssh_config","filePath":"/synthetic/config",
+        "groupName":"Team/Ops","lastSyncedAt":123,"lastFileHash":"opaque","future":[4]}]);
+    let fixture = SeedFixture::new(&[
+        (key, &source.to_string()),
+        ("netcatty_hosts_v1", r#"[{"id":"a","label":"alpha","hostname":"alpha.invalid","group":"Team/Ops","managedSourceId":"selected"}]"#),
+    ]);
+    {
+        let store = fixture.store();
+        let mut snapshot = store.load_snapshot().unwrap();
+        assert_eq!(snapshot.payload.extras["managedSources"],source);
+        snapshot.payload.extras.get_mut("managedSources").unwrap()[0]["groupName"] = "Work/Ops".into();
+        snapshot.payload.hosts[0].group = Some("Work/Ops".into());
+        store.save_snapshot(&snapshot).unwrap();
+    }
+    let read = |name| {
+        serde_json::from_str::<Value>(&fixture.db().read(name).unwrap().unwrap()).unwrap()
+    };
+    let mut expected = source;
+    expected[0]["groupName"] = "Work/Ops".into();
+    assert_eq!(read(key),expected);
+    assert_eq!(read("netcatty_hosts_v1")[0]["group"],"Work/Ops");
+    {
+        let store = fixture.store();
+        let mut snapshot = store.load_snapshot().unwrap();
+        assert_eq!(snapshot.payload.hosts[0].managed_source_id.as_deref(), Some("selected"));
+        snapshot.payload.extras.insert("managedSources".into(),json!([]));
+        snapshot.payload.hosts[0].managed_source_id = None;
+        store.save_snapshot(&snapshot).unwrap();
+    }
+    assert_eq!(read(key),json!([]));
+    assert!(read("netcatty_hosts_v1")[0].get("managedSourceId").is_none());
+    assert_eq!(fixture.store().load_snapshot().unwrap().payload.extras["managedSources"], json!([]));
+}
+
+#[test]
+fn missing_desktop_managed_ssh_key_never_publishes_stale_sidecar_paths() {
+    let fixture = SeedFixture::new(&[("netcatty_hosts_v1", "[]")]);
+    let store = fixture.store();
+    let mut sidecar = VaultSnapshot::default();
+    sidecar.payload.extras.insert("managedSources".into(),json!([{"id":"other","filePath":"/never/open"}]));
+    fs::write(fixture.0.join("native/desktop-state.json"),serde_json::to_vec(&sidecar).unwrap()).unwrap();
+    let snapshot = store.load_snapshot().unwrap();
+    assert_eq!(snapshot.payload.extras["managedSources"],json!([]));
+    store.save_snapshot(&snapshot).unwrap();
+    drop(store);
+    assert!(fixture.db().read("netcatty_managed_sources_v1").unwrap().is_none());
 }
 
 #[test]
@@ -345,6 +409,41 @@ fn desktop_sftp_column_toolbar_and_bookmark_scopes() {
     assert_eq!(ui["netcatty_sftp_local_bookmarks_v1"], json!([{"id":"one","label":"Local","path":"/work"}]));
     assert_eq!(envelope.settings.sftp_global_bookmarks.len(), 1);
     assert_eq!(envelope.settings.sftp_global_bookmarks[0].path, "/srv");
+}
+
+#[test]
+fn desktop_sync_reopens_the_current_account_and_respects_disconnect() {
+    use crate::models::SyncStorageKeys as Keys;
+    let fixture = SeedFixture::new(&[
+        (Keys::PROVIDER_WEBDAV, r#"{"provider":"webdav","status":"syncing","resourceId":"/netcatty-vault.json","account":{"id":"example.invalid","name":"alice@example.invalid"},"config":{"endpoint":"https://example.invalid/dav","username":"alice","authType":"basic","password":"enc:v1:broken"}}"#),
+        (Keys::SYNC_PREFERENCES, r#"{"autoSync":false,"syncStrategy":"preferCloud"}"#),
+        (Keys::SYNC_CONFIG, r#"{"autoSync":true,"syncStrategy":"preferLocal"}"#),
+        ("netcatty_cloud_sync_ai_sessions_v1", r#"{"enabled":true}"#),
+    ]);
+    let reopen = || {
+        let memory = Arc::new(MemorySecretStore::default());
+        sync_handoff::DesktopSync(Desktop::mount(fixture.0.clone(), memory.clone(), memory).unwrap())
+    };
+    let sync = reopen();
+    let rows = sync.connections();
+    assert_eq!(rows.len(), 1);
+    let (provider, slot, row) = &rows[0];
+    assert_eq!(*provider, "webdav");
+    assert_eq!(row["account"]["id"], "example.invalid");
+    assert!(row.get("config").is_none());
+    assert!(sync.login(slot).unwrap().webdav_password.is_none());
+    sync.save_connection(provider, Some(slot), None).unwrap();
+    drop(sync);
+
+    let sync = reopen();
+    assert!(sync.connections().is_empty());
+    assert!(sync.login(slot).is_err());
+    assert!(sync.save_connection(provider, Some(slot), Some(json!({}))).is_err());
+    assert!(sync.connections().is_empty());
+    let prefs = sync.prefs();
+    assert_eq!(prefs["autoSyncEnabled"], false);
+    assert_eq!(prefs["syncStrategy"], "preferCloud");
+    assert_eq!(prefs["chatHistory"], true);
 }
 
 #[test]
