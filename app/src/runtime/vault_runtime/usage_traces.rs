@@ -110,4 +110,63 @@ mod tests {
         assert!(media.join(format!("{}.jpg", id(3))).exists() && media.join(format!("{}.webm", id(3))).exists());
         assert!(!output.exists());
     }
+
+    /// The installed profile keeps replays in the databases shared with Electron.
+    /// It belongs to the whole process, so every launch is its own.
+    #[test]
+    #[ignore = "uses the system credential store: run in an isolated session"]
+    fn clearing_usage_traces_empties_the_shared_profile() {
+        const STEP: &str = "NETCATTY_TEST_CLEAR_TRACES";
+        if let Ok(step) = std::env::var(STEP) {
+            FileVaultStore::connect_installed_desktop().unwrap();
+            let mut vault = VaultRuntime::open_default().unwrap();
+            assert!(vault.shares_desktop());
+            let log = |id: &str, saved: bool| -> ConnectionLog {
+                serde_json::from_value(serde_json::json!({
+                    "id": id, "hostId": "h", "hostLabel": "H", "hostname": "example.invalid", "username": "u",
+                    "protocol": "ssh", "startTime": 10, "endTime": 20, "localUsername": "l", "localHostname": "m",
+                    "saved": saved, "terminalData": format!("output of {id}")
+                })).unwrap()
+            };
+            match step.as_str() {
+                "seed" => {
+                    vault.create_group("Kept").unwrap();
+                    vault.record_connection_log(log("plain", false)).unwrap();
+                    vault.record_connection_log(log("starred", true)).unwrap();
+                    vault.update_shell_history(false, |rows, completions| {
+                        rows.push(serde_json::from_value(serde_json::json!({"id":"1","command":"typed",
+                            "sessionId":"s","hostLabel":"H","hostId":"h","timestamp":1})).unwrap());
+                        netcatty_domain::completion_history::record(completions, "typed", "h", "linux", 1);
+                    }).unwrap();
+                }
+                "clear" => {
+                    assert_eq!(vault.load_connection_log_terminal_data("plain").as_deref(), Some("output of plain"));
+                    assert_eq!(vault.snapshot().shell_history.len(), 1);
+                    assert_eq!(vault.snapshot().completion_history.len(), 1);
+                    vault.clear_usage_traces().unwrap();
+                }
+                _ => {
+                    let ids: Vec<_> = vault.snapshot().connection_logs.iter().map(|l| l.id.as_str()).collect();
+                    assert_eq!(ids, ["starred"]);
+                    assert_eq!(vault.load_connection_log_terminal_data("starred").as_deref(), Some("output of starred"));
+                    let gone = FileVaultStore::desktop_replay(vault.root_dir(), "plain").unwrap().unwrap();
+                    assert!(gone.is_none(), "the database no longer returns the output");
+                    assert!(vault.snapshot().shell_history.is_empty() && vault.snapshot().completion_history.is_empty());
+                    assert!(vault.payload().custom_groups.iter().any(|g| g == "Kept"));
+                }
+            }
+            return;
+        }
+        let home = tempfile::tempdir().unwrap();
+        for step in ["seed", "clear", "check"] {
+            let mut child = std::process::Command::new(std::env::current_exe().unwrap());
+            child.args(["--exact", std::thread::current().name().unwrap(), "--ignored", "--nocapture"]).env(STEP, step);
+            for name in ["XDG_CONFIG_HOME", "XDG_DATA_HOME", "APPDATA", "LOCALAPPDATA"] {
+                let dir = home.path().join(name);
+                fs::create_dir_all(&dir).unwrap();
+                child.env(name, dir);
+            }
+            assert!(child.status().unwrap().success(), "{step}");
+        }
+    }
 }
