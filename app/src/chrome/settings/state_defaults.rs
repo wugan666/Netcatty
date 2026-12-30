@@ -21,7 +21,6 @@ impl Default for SettingsState {
             plugin_sources: Vec::new(),
             plugin_source_index: 0,
             plugin_source_consent: false,
-            plugin_permission_modes: std::collections::BTreeMap::new(),
             plugin_catalog_selected: None,
             plugin_catalog_scroll: 0.0,
             plugin_catalog_saved_scroll: 0.0,
@@ -412,6 +411,8 @@ pub fn build_settings_window_options(
     cx: &App,
 ) -> WindowOptions {
     WindowOptions {
+        #[cfg(target_os = "linux")]
+        app_id: Some("netcatty".into()),
         window_bounds: Some(WindowBounds::centered(
             None,
             size(px(SETTINGS_WINDOW_WIDTH), px(SETTINGS_WINDOW_HEIGHT)),
@@ -550,4 +551,3 @@ pub(super) async fn download_with_reqwest(
     .await
     .map(|_| ())
 }
-

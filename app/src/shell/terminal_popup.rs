@@ -285,6 +285,7 @@ pub(crate) struct TerminalPopupWindow {
     lock: SecondaryWindowLock,
     owner: WeakEntity<NetcattyShell>,
     _owner_obs: Subscription,
+    _appearance_obs: Subscription,
     _desktop_closed: Option<Subscription>,
     _desktop_focus: Option<[Subscription; 2]>,
 }
@@ -516,6 +517,8 @@ impl NetcattyShell {
             title.trim().to_owned()
         };
         let options = WindowOptions {
+            #[cfg(target_os = "linux")]
+            app_id: Some("netcatty".into()),
             window_bounds: Some(WindowBounds::centered(
                 None,
                 size(px(DEFAULT_POPUP_WIDTH), px(DEFAULT_POPUP_HEIGHT)),
@@ -579,6 +582,7 @@ impl NetcattyShell {
                 true
             });
             cx.new(|cx| TerminalPopupWindow {
+                _appearance_obs: crate::theme::AppearanceStore::observe_window_opacity(&appearance_view, window, cx),
                 _desktop_closed: desktop_closed,
                 _desktop_focus: desktop.then(|| [
                     cx.observe_window_activation(window, TerminalPopupWindow::input_changed),
