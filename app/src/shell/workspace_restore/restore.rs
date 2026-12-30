@@ -501,11 +501,11 @@ impl NetcattyShell {
     }
 
     /// The snapshot shared with Electron marks every pane as waiting for a manual
-    /// reconnect. With automatic reconnection on, bring those shells back instead.
+    /// reconnect. Bring those shells back instead. Whoever does not want that turns
+    /// off restoring tabs; automatic SSH reconnection only covers lost connections,
+    /// and old profiles still carry its former default (off).
     fn reopen_restored_session(&mut self, tab: &str, sid: &str, cx: &mut Context<Self>) {
-        let enabled = self.settings_runtime.as_ref()
-            .is_some_and(|store| store.settings().terminal_settings.ssh_auto_reconnect_enabled);
-        if !enabled || self.app_locked {
+        if self.app_locked {
             return;
         }
         if self.active_tab_id == tab {

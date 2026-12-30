@@ -1,5 +1,6 @@
 use super::*;
 use crate::shell::ui_test_support::{click, connection_action, wait, window};
+use gpui_kit::test::TestWindowExt;
 use netcatty_terminal::{SessionStatus, TerminalSessionEntity};
 use serde_json::json;
 use std::time::Duration;
@@ -48,25 +49,17 @@ fn restored_shells_reopen_by_themselves_at_the_visible_size() {
         let (app, shell, mut ui) = window(root.path());
         ui.update(|_, cx| shell.update(cx, |s, cx| s.mount_restored_terminals(cx)));
         let all: Vec<_> = ["front", "hidden", "last"].map(|id| ui.read(|cx| session(&shell, id, cx).unwrap())).into();
-        if enabled {
-            wait(&mut ui, "every restored shell is running", |ui| {
-                ui.cx.background_executor.advance_clock(Duration::from_millis(50));
-                ui.read(|cx| all.iter().all(|t| t.read(cx).status == SessionStatus::Connected))
-            });
-            let visible = size(&all[0], &mut ui);
-            assert_ne!(visible, (80, 24), "the test window must not hide the default size");
-            for terminal in &all {
-                assert_eq!(size(terminal, &mut ui), visible);
-                send(terminal, &mut ui, "stty size\r");
-                let expected = format!("{} {}", visible.1, visible.0);
-                wait(&mut ui, "the shell sees the visible size", |ui| screen(terminal, ui).contains(&expected));
-            }
-        } else {
-            for _ in 0..20 {
-                ui.cx.background_executor.advance_clock(Duration::from_millis(100));
-                ui.run_until_parked();
-            }
-            assert!(ui.read(|cx| all.iter().all(|t| t.read(cx).restore_disconnected)));
+        wait(&mut ui, "every restored shell is running", |ui| {
+            ui.cx.background_executor.advance_clock(Duration::from_millis(50));
+            ui.read(|cx| all.iter().all(|t| t.read(cx).status == SessionStatus::Connected))
+        });
+        let visible = size(&all[0], &mut ui);
+        assert_ne!(visible, (80, 24), "the test window must not hide the default size");
+        for terminal in &all {
+            assert_eq!(size(terminal, &mut ui), visible);
+            send(terminal, &mut ui, "stty size\r");
+            let expected = format!("{} {}", visible.1, visible.0);
+            wait(&mut ui, "the shell sees the visible size", |ui| screen(terminal, ui).contains(&expected));
         }
         app.quit();
     }
@@ -248,4 +241,83 @@ fn a_tmux_tab_returns_to_its_session_after_network_loss_and_restart() {
     assert!(screen(&terminal, &mut ui).lines().any(|line| line.trim() == "0"), "history must stay clean");
     app.quit();
     relay.shutdown_background();
+}
+
+/// The installed profile belongs to the whole process, so every launch is its own.
+#[::core::prelude::v1::test]
+#[ignore = "uses the system credential store: run in an isolated session"]
+fn ssh_tabs_of_the_shared_profile_connect_after_a_restart() {
+    use netcatty_domain::{FileVaultStore, profile_directory::{profile_directory, set_profile_detached}};
+    const STEP: &str = "NETCATTY_TEST_SHARED_REOPEN";
+    if let Ok(step) = std::env::var(STEP) {
+        FileVaultStore::connect_installed_desktop().unwrap();
+        let root = profile_directory().unwrap();
+        if step.starts_with("seed") {
+            let host: netcatty_domain::models::Host = serde_json::from_value(json!({
+                "id":"h", "label":"Lab", "hostname":"127.0.0.1", "port":9, "username":"user", "password":"fixture",
+                "protocol":"ssh", "tags":[], "os":"linux", "createdAt":1
+            })).unwrap();
+            VaultRuntime::open_default().unwrap().upsert_host(host).unwrap();
+            SettingsRuntime::open_default().unwrap().update_settings(|s| {
+                s.terminal_settings.ssh_auto_reconnect_enabled = step == "seed-on";
+            }).unwrap();
+            let (app, shell, mut ui) = window(&root);
+            ui.update(|w, cx| shell.update(cx, |s, cx| {
+                assert!(s.vault_runtime.as_ref().unwrap().shares_desktop());
+                s.handle_vault_action(VaultAction::ActivateHost("h".into()), w, cx);
+                let id = s.workspace_controller.focused_session_id(&s.active_tab_id, cx).unwrap();
+                let run = SessionCommand::tmux(SessionTmuxTarget { session: "netcatty".into(), window: None });
+                assert!(s.open_session_command_tab(&id, run, w, cx));
+            }));
+            ui.run_until_parked();
+            ui.update(|_, cx| shell.read(cx).persist_session_tabs(cx));
+            app.quit();
+            return;
+        }
+        // As on a slow start: the window is open before the profile is attached.
+        set_profile_detached(true);
+        let app = crate::shell::ui_test_support::test_app();
+        let (handle, shell) = app.update(|cx| {
+            gpui_kit::init(cx);
+            netcatty_ui::init_markdown_editor(cx);
+            UiInputRegistry::init(cx);
+            ResizeLayoutGlobal::init(cx);
+            TokioRuntime::init(cx);
+            let appearance = crate::theme::init_appearance(cx);
+            gpui_kit::open_window(WindowOptions::default(), cx, |window, cx| {
+                cx.new(|cx| NetcattyShell::with_storage(appearance, None, None, window, cx))
+            }).unwrap()
+        });
+        let mut ui = VisualTestContext::from_window(handle, &app);
+        set_profile_detached(false);
+        ui.update(|w, cx| shell.update(cx, |s, cx| s.attach_profile(w, cx)));
+        ui.run_until_parked();
+        let tabs = ui.read(|cx| shell.read(cx).tabs.iter().map(|t| (t.id.clone(), t.title.clone())).collect::<Vec<_>>());
+        assert_eq!(tabs.len(), 2, "{tabs:?}");
+        let started = |ui: &mut VisualTestContext| ui.read(|cx| tabs.iter().map(|(id, _)| {
+            session(&shell, id, cx).is_some_and(|s| !s.read(cx).restore_disconnected)
+        }).collect::<Vec<_>>());
+        for _ in 0..40 {
+            ui.cx.background_executor.advance_clock(Duration::from_millis(50));
+            ui.run_until_parked();
+            ui.update(|w, cx| w.render_frame(cx));
+        }
+        eprintln!("REOPEN {step} {tabs:?} started {:?}", started(&mut ui));
+        assert_eq!(started(&mut ui), [true; 2]);
+        app.quit();
+        return;
+    }
+    for steps in [["seed-on", "open-on"], ["seed-off", "open-off"]] {
+        let home = tempfile::tempdir().unwrap();
+        for step in steps {
+            let mut child = std::process::Command::new(std::env::current_exe().unwrap());
+            child.args(["--exact", std::thread::current().name().unwrap(), "--ignored", "--nocapture"]).env(STEP, step);
+            for name in ["XDG_CONFIG_HOME", "XDG_DATA_HOME", "APPDATA", "LOCALAPPDATA"] {
+                let dir = home.path().join(name);
+                std::fs::create_dir_all(&dir).unwrap();
+                child.env(name, dir);
+            }
+            assert!(child.status().unwrap().success(), "{step}");
+        }
+    }
 }
