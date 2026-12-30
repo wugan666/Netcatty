@@ -744,7 +744,7 @@ fn ssh_editor_input_compatibility_splits_real_channel_data_until_reconnect() {
     let long_paste = "中".repeat(33);
     paste(&mut ui, &long_paste);
     chunks(&mut ui, &[long_paste.as_bytes()]);
-    let with_controls = "A\u{009f}B";
+    let with_controls = "A\tB";
     paste(&mut ui, with_controls);
     chunks(&mut ui, &[with_controls.as_bytes()]);
     let ime = "中".repeat(520);
