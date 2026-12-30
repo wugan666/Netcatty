@@ -611,6 +611,7 @@ impl NetcattyShell {
                     self.pop_out_desktop_tab(tab, cx);
                 }
             }
+            RemoteDesktopAction::OpenAiChat(_) | RemoteDesktopAction::AttachScreenToAi{..} if !crate::ai_switch::ai_enabled() => {}
             RemoteDesktopAction::OpenAiChat(source) | RemoteDesktopAction::AttachScreenToAi{session_id:source,..} if source!=session_id => return,
             RemoteDesktopAction::OpenAiChat(_) => {
                 for release in crate::chrome::remote_desktop_pane::leave_canvas_for_chat(&session_id,cx) {

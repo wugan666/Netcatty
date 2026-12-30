@@ -675,7 +675,7 @@ pub(super) fn render_remote_desktop_toolbar<V: 'static>(
                     )
                 })
                 // RemoteDesktopToolbar.tsx: split the manual capture target from its menu.
-                .when(!session_ui.in_popup, |bar| bar.child({
+                .when(crate::ai_switch::ai_enabled() && !session_ui.in_popup, |bar| bar.child({
                     let connected=status==SessionStatus::Connected;
                     let label=netcatty_ui::i18n::Messages::current(cx);
                     let sid_key=sid_ai.clone();

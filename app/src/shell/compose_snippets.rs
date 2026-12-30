@@ -287,7 +287,7 @@ impl NetcattyShell {
                 let label = host_label_for_log.clone();
                 std::sync::Arc::new(move |session_id: &str, custom_path: Option<String>| {
                     let target_path = if let Some(p) = custom_path {
-                        std::path::PathBuf::from(p)
+                        script_log_path(&p)?
                     } else {
                         let time = chrono::Utc::now().timestamp_millis();
                         let mut p = prefs
@@ -315,7 +315,8 @@ impl NetcattyShell {
                         rt.block_on(rec.start_script(
                             netcatty_domain::session_log::live::LogTarget::Selected {
                                 path: target_path,
-                                overwrite_confirmed: true,
+                                // Nobody confirmed this path: a script chose it.
+                                overwrite_confirmed: false,
                             },
                             options,
                         ))
@@ -671,3 +672,27 @@ fn sync_script_run_item(
 #[cfg(all(test, feature = "ui-tests"))]
 #[path = "compose_snippets_tests.rs"]
 mod tests;
+
+/// A script may start a new log, never a file that something else would run or load.
+fn script_log_path(path: &str) -> Result<std::path::PathBuf, String> {
+    let path = std::path::PathBuf::from(path);
+    let extension = path.extension().and_then(|e| e.to_str()).unwrap_or_default().to_ascii_lowercase();
+    if matches!(extension.as_str(), "log" | "txt" | "raw") {
+        Ok(path)
+    } else {
+        Err("A script can only write its log to a .log, .txt or .raw file".into())
+    }
+}
+
+#[cfg(test)]
+mod script_log_tests {
+    #[test]
+    fn scripts_can_only_name_log_files() {
+        for ok in ["/tmp/a.log", "C:\\logs\\run.TXT", "/tmp/a.raw"] {
+            assert!(super::script_log_path(ok).is_ok(), "{ok}");
+        }
+        for bad in ["/root/.bashrc", "/root/.ssh/authorized_keys", "C:\\x\\run.bat", "/tmp/a.log.ps1", ""] {
+            assert!(super::script_log_path(bad).is_err(), "{bad}");
+        }
+    }
+}

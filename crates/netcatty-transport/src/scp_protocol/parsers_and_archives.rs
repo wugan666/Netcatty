@@ -260,7 +260,7 @@ pub fn parse_stat_record(
     if parts.len() < 5 {
         return Err(TransportError::Protocol(format!(
             "Malformed stat record: {}",
-            &line[..line.len().min(80)]
+            &line[..line.floor_char_boundary(80)]
         )));
     }
     let kind = match parts[0] {

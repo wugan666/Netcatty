@@ -2,6 +2,7 @@
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod ai_switch;
 mod app_icon;
 mod assets;
 mod chrome;

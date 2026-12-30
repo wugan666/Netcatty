@@ -163,6 +163,10 @@ impl NetcattyShell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if !crate::ai_switch::ai_enabled() {
+            request.respond(Err("The AI assistant is not part of this build"));
+            return;
+        }
         let Some(controller) = crate::runtime::plugin_host_views::controller(
             self.settings_runtime.as_ref().map(|s| s.root_dir()),
             cx,

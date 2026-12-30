@@ -5,7 +5,7 @@ impl ReadToolBridge {
         let (tx, rx) = async_channel::bounded::<ReadRequest>(16);
         let listener = cx.spawn(async move |shell, cx| {
             while let Ok(request) = rx.recv().await {
-                if request.cancel.is_cancelled() {
+                if request.cancel.is_cancelled() || !crate::ai_switch::ai_enabled() {
                     continue;
                 }
                 if let Some(job) = &request.job {

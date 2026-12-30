@@ -91,7 +91,7 @@ impl NetcattyShell {
             }
             self.apply_file_and_navigation_settings(settings.settings(), cx);
             // Connection versions and credential slots live outside AppSettings.
-            self.settings_runtime = Some(settings);
+            self.replace_settings_runtime(settings, cx);
         }
         let mut groups = latest.to_ui_host_groups();
         self.ungrouped_hosts = groups

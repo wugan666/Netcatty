@@ -105,7 +105,8 @@ pub(super) fn localized_hits(
     let english = Messages::for_locale("en");
     let mut hits = Vec::new();
     for entry in SETTINGS_SEARCH_CATALOG {
-        if !entry.is_available_on(platform) || (!include_plugins && entry.tab == SettingsTab::Plugins) {
+        if !entry.is_available_on(platform) || (!include_plugins && entry.tab == SettingsTab::Plugins)
+            || (entry.tab == SettingsTab::Ai && !crate::ai_switch::ai_enabled()) {
             continue;
         }
         let label = m.text(entry.label_key);

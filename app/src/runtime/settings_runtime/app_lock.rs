@@ -18,6 +18,51 @@ impl SettingsRuntime {
         self.envelope.app_lock_verifier.as_ref()
     }
 
+    fn save_lock_guard(root: &Path, verifier: Option<&AppLockVerifier>) -> Result<(), DomainError> {
+        let value = verifier.map(serde_json::to_value).transpose()
+            .map_err(|e| DomainError::Storage(e.to_string()))?;
+        netcatty_domain::FileVaultStore::save_desktop_lock_guard(root, value.as_ref())
+    }
+
+    /// Protect a lock that was set up before the second copy existed.
+    pub(crate) fn protect_lock_file(&self) -> Result<(), DomainError> {
+        let root = &self.root_dir;
+        if !self.is_app_lock_configured()
+            || netcatty_domain::FileVaultStore::desktop_lock_path(root).is_none()
+            || netcatty_domain::FileVaultStore::desktop_lock_guard(root)?.is_some()
+        {
+            return Ok(());
+        }
+        Self::save_lock_guard(root, self.app_lock_verifier())
+    }
+
+    /// While the app is locked, a lock that vanished from disk must not count as
+    /// switched off: only the password, system unlock or a reset may open it.
+    pub(crate) fn refresh_lock_settings_while(&mut self, locked: bool) -> Result<(), DomainError> {
+        if locked && self.is_app_lock_configured()
+            && !Self::open_in_dir(self.root_dir.clone())?.is_app_lock_configured()
+        {
+            return Err(DomainError::Validation("App Lock is active.".into()));
+        }
+        self.refresh_lock_settings()
+    }
+
+    /// The same rule for a runtime that replaces `old` while the app is locked.
+    pub(crate) fn keep_lock_of(&mut self, old: &Self) {
+        if !old.is_app_lock_configured() || self.is_app_lock_configured() {
+            return;
+        }
+        self.envelope.settings.app_lock_enabled = true;
+        self.envelope.app_lock_verifier = old.envelope.app_lock_verifier.clone();
+    }
+
+    /// Check a password against the lock that is on screen. Another password on
+    /// disk is refused, but a missing one must not lock the user out.
+    pub(crate) fn accepts_app_lock_password(&self, expected: &AppLockVerifier, password: &str) -> bool {
+        (!self.is_app_lock_configured() || self.app_lock_verifier() == Some(expected))
+            && self.crypto.verify_app_lock(password, expected)
+    }
+
     pub fn refresh_lock_settings(&mut self) -> Result<(), DomainError> {
         let latest = Self::open_in_dir(self.root_dir.clone())?;
         self.envelope.settings.app_lock_enabled = latest.envelope.settings.app_lock_enabled;
@@ -77,9 +122,11 @@ impl SettingsRuntime {
         };
         let _guard = self.lock_settings()?;
         let mut next = self.envelope.clone();
-        let original = desktop_lock::load(&path, &mut next)?;
+        let guard = netcatty_domain::FileVaultStore::desktop_lock_guard(&self.root_dir)?;
+        let original = desktop_lock::load_guarded(&path, guard, &mut next)?;
         update(&mut next)?;
         desktop_lock::save(&path, &original, &next)?;
+        Self::save_lock_guard(&self.root_dir, next.app_lock_verifier.as_ref())?;
         self.envelope = next;
         Ok(())
     }

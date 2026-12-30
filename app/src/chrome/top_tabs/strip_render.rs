@@ -610,7 +610,7 @@ pub fn render_top_tabs<V: 'static>(
                             ))
                     },
                 )
-                .child(render_clickable_utility_icon_button(
+                .children(crate::ai_switch::ai_enabled().then(|| render_clickable_utility_icon_button(
                     "top-tabs-ai",
                     IconName::Sparkles,
                     16.0,
@@ -625,7 +625,7 @@ pub fn render_top_tabs<V: 'static>(
                  .aria_label(netcatty_ui::i18n::Messages::current(cx).text("topTabs.aiAssistant"))
                  .tooltip(|w, cx| netcatty_ui::controls::text_tooltip(
                      netcatty_ui::i18n::Messages::current(cx).text("topTabs.aiAssistant"),
-                 ).build(w, cx)))
+                 ).build(w, cx))))
                 .child({
                     let sync_aria = sync_tooltip.clone();
                     let sync_tip = sync_tooltip.clone();

@@ -58,7 +58,7 @@ impl MoshConnectSniffer {
         }
         self.pending.push_str(chunk);
         if self.pending.len() > 8192 {
-            let start = self.pending.len() - 4096;
+            let start = self.pending.ceil_char_boundary(self.pending.len() - 4096);
             self.pending.drain(..start);
         }
         self.grant = parse_grant_text(&self.pending);
@@ -199,7 +199,7 @@ impl HandshakeResponder {
         }
         self.tail.push_str(chunk);
         if self.tail.len() > 512 {
-            let start = self.tail.len() - 512;
+            let start = self.tail.ceil_char_boundary(self.tail.len() - 512);
             self.tail.drain(..start);
         }
         match classify_prompt(&self.tail) {
@@ -373,6 +373,22 @@ fn secret_mosh_prefix(tail: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn long_output_in_other_scripts_does_not_crash() {
+        for pad in 0..4 {
+            let text = "x".repeat(pad) + &"连接".repeat(2000);
+            let mut sniffer = MoshConnectSniffer::new();
+            assert!(sniffer.feed(&text).is_none());
+            assert!(sniffer.feed("\r\nMOSH CONNECT 60001 AAAAAAAAAAAAAAAAAAAAAA\r\n").is_some());
+            let mut responder = HandshakeResponder::default();
+            responder.push(&text, Some("secret"), None);
+            assert_eq!(
+                responder.push("\r\npassword: ", Some("secret"), None),
+                HandshakeReply::Answered("secret\r".into())
+            );
+        }
+    }
 
     #[test]
     fn connect_lines_survive_controls_missing_newlines_and_private_addresses() {

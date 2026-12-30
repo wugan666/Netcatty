@@ -125,6 +125,8 @@ mod terminal_clipboard;
 mod system_desktop;
 #[cfg(test)]
 mod ui_test_support;
+#[cfg(all(test, feature = "ui-tests"))]
+mod ai_switch_tests;
 #[cfg(all(test, feature = "ui-tests", target_os = "macos"))]
 mod settings_capture_tests;
 #[cfg(all(test, feature="ui-tests"))]

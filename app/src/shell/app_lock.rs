@@ -224,12 +224,12 @@ impl NetcattyShell {
             let (mut receiver, sender) = runtime.update(cx, |rt, _| rt.password_attempt());
             if let Some(sender) = sender {
                 let work = TokioRuntime::handle(cx).spawn_blocking(move || {
-                    let mut settings = SettingsRuntime::open_in_dir(profile).ok()?;
-                    let accepted = expected.is_some()
-                        && settings.app_lock_verifier() == expected.as_ref()
-                        && settings.verify_app_lock_password(&candidate);
-                    settings.refresh_lock_settings().ok()?;
-                    Some(accepted && settings.app_lock_verifier() == expected.as_ref())
+                    let settings = SettingsRuntime::open_in_dir(profile.clone()).ok()?;
+                    let expected = expected?;
+                    let accepted = settings.accepts_app_lock_password(&expected, &candidate);
+                    let after = SettingsRuntime::open_in_dir(profile).ok()?;
+                    Some(accepted && (!after.is_app_lock_configured()
+                        || after.app_lock_verifier() == Some(&expected)))
                 });
                 let shared = runtime.clone();
                 cx.spawn(async move |_, cx| {

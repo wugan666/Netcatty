@@ -383,12 +383,13 @@ impl NetcattyShell {
 
     pub(super) fn refresh_lock_preferences(&mut self, cx: &mut Context<Self>) {
         let mut unlocked = None;
+        let locked = self.app_lock_runtime.read(cx).is_locked();
         let was_configured = self
             .settings_runtime
             .as_ref()
             .is_some_and(|rt| rt.is_app_lock_configured());
         if let Some(rt)=self.settings_runtime.as_mut() {
-            if rt.refresh_lock_settings().is_ok(){
+            if rt.refresh_lock_settings_while(locked).is_ok(){
                 self.app_lock_state.idle_timeout_minutes = rt
                     .settings()
                     .extras
@@ -447,6 +448,14 @@ impl NetcattyShell {
                 .and_then(|s| s.default_proxy_profile_id.as_deref())
                 .filter(|id| !id.is_empty())
         }
+    }
+
+    /// Settings read again from disk must not drop the lock that is on screen.
+    pub(super) fn replace_settings_runtime(&mut self, mut next: SettingsRuntime, cx: &App) {
+        if let Some(old) = self.settings_runtime.as_ref().filter(|_| self.app_lock_runtime.read(cx).is_locked()) {
+            next.keep_lock_of(old);
+        }
+        self.settings_runtime = Some(next);
     }
 
     /// Cross-window settings synchronization (`11d1-134`): reloads `settings.json` when
@@ -561,7 +570,7 @@ impl NetcattyShell {
         netcatty_transport::http_proxy::set_global_http_proxy(
             crate::chrome::settings::saved_http_proxy(reloaded.settings()),
         );
-        self.settings_runtime = Some(reloaded);
+        self.replace_settings_runtime(reloaded, cx);
         self.refresh_lock_preferences(cx);
         // Electron retains KnownHostsManager after its first visit. An opt-in in
         // another window can trigger the one-shot scan while the page is hidden.

@@ -147,6 +147,7 @@ impl NetcattyShell {
                 self.top_bar_popover =
                     TopBarPopover::toggle(self.top_bar_popover, TopBarPopover::TransferCenter);
             }
+            TopTabsAction::ToggleAiPanel if !crate::ai_switch::ai_enabled() => {}
             TopTabsAction::ToggleAiPanel => {
                 self.top_bar_popover = None;
                 if self.active_tab_id == VAULT_TAB_ID {

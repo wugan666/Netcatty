@@ -79,6 +79,7 @@ pub(crate) fn select_vencrypt_subtype(
     subtypes: &[u32],
     has_username: bool,
     has_password: bool,
+    private_route: bool,
 ) -> Result<u32, TransportError> {
     let order: &[u32] = if has_username {
         &[
@@ -99,9 +100,17 @@ pub(crate) fn select_vencrypt_subtype(
     };
 
     for &candidate in order {
-        if subtypes.contains(&candidate) {
+        // Plain sends the login unencrypted. A server on the network path could
+        // ask for it even when the real one uses TLS.
+        if subtypes.contains(&candidate) && (private_route || candidate != VENCRYPT_PLAIN) {
             return Ok(candidate);
         }
+    }
+    if order.contains(&VENCRYPT_PLAIN) && subtypes.contains(&VENCRYPT_PLAIN) {
+        return Err(TransportError::Unsupported(
+            "This VNC server asks for the password without encryption, so it was not sent. Connect through an SSH tunnel or turn on TLS on the server."
+                .into(),
+        ));
     }
 
     if !subtypes.is_empty()
@@ -152,6 +161,7 @@ pub(crate) async fn negotiate_vencrypt(
     negotiated_minor: u32,
     progress: &Option<async_channel::Sender<RemoteDesktopEvent>>,
     io_timeout: Duration,
+    private_route: bool,
 ) -> Result<(Box<dyn DesktopIo>, &'static str), TransportError> {
     let stage = |msg: &str| {
         if let Some(s) = progress {
@@ -209,7 +219,7 @@ pub(crate) async fn negotiate_vencrypt(
 
     let has_username = config.username.as_deref().is_some_and(|u| !u.is_empty());
     let has_password = config.password.as_deref().is_some_and(|p| !p.is_empty());
-    let selected = select_vencrypt_subtype(&subtypes, has_username, has_password)?;
+    let selected = select_vencrypt_subtype(&subtypes, has_username, has_password, private_route)?;
 
     tokio::time::timeout(io_timeout, async {
         stream.write_all(&selected.to_be_bytes()).await?;
@@ -565,28 +575,40 @@ mod tests {
 
         // Anonymous-DH subtypes 257..=259 must be skipped in favor of X509 subtypes.
         assert_eq!(
-            select_vencrypt_subtype(&[VENCRYPT_TLS_VNC, VENCRYPT_X509_VNC], false, true).unwrap(),
+            select_vencrypt_subtype(&[VENCRYPT_TLS_VNC, VENCRYPT_X509_VNC], false, true, false).unwrap(),
             VENCRYPT_X509_VNC
         );
         assert_eq!(
             select_vencrypt_subtype(
                 &[VENCRYPT_X509_NONE, VENCRYPT_X509_VNC, VENCRYPT_X509_PLAIN],
                 true,
-                true
+                true,
+                false
             )
             .unwrap(),
             VENCRYPT_X509_PLAIN
         );
         assert_eq!(
-            select_vencrypt_subtype(&[VENCRYPT_X509_NONE, VENCRYPT_X509_VNC], false, false)
+            select_vencrypt_subtype(&[VENCRYPT_X509_NONE, VENCRYPT_X509_VNC], false, false, false)
                 .unwrap(),
             VENCRYPT_X509_NONE
         );
-        let anon_err = select_vencrypt_subtype(&[VENCRYPT_TLS_NONE, VENCRYPT_TLS_VNC], false, true)
+        let anon_err = select_vencrypt_subtype(&[VENCRYPT_TLS_NONE, VENCRYPT_TLS_VNC], false, true, false)
             .unwrap_err();
         assert!(matches!(anon_err, TransportError::Unsupported(msg) if msg.contains("only offers anonymous-DH")));
-        let mixed_err = select_vencrypt_subtype(&[VENCRYPT_TLS_VNC, 2], false, true).unwrap_err();
+        let mixed_err = select_vencrypt_subtype(&[VENCRYPT_TLS_VNC, 2], false, true, false).unwrap_err();
         assert!(matches!(mixed_err, TransportError::Unsupported(msg) if msg.contains("[258, 2]")));
+
+        // An unencrypted login is refused, except inside an SSH tunnel.
+        for user in [true, false] {
+            let plain = select_vencrypt_subtype(&[VENCRYPT_PLAIN], user, true, false).unwrap_err();
+            assert!(matches!(plain, TransportError::Unsupported(msg) if msg.contains("without encryption")));
+            assert_eq!(select_vencrypt_subtype(&[VENCRYPT_PLAIN], user, true, true).unwrap(), VENCRYPT_PLAIN);
+            assert_eq!(
+                select_vencrypt_subtype(&[VENCRYPT_PLAIN, VENCRYPT_X509_PLAIN], user, true, false).unwrap(),
+                VENCRYPT_X509_PLAIN
+            );
+        }
     }
 
     #[tokio::test]
@@ -666,6 +688,38 @@ mod tests {
         assert_eq!(session.dimensions(), (640, 480));
         let _ = session.close().await;
         server.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn vnc_never_sends_the_login_unencrypted_to_a_direct_server() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let server = tokio::spawn(async move {
+            let (mut tcp, _) = listener.accept().await.unwrap();
+            tcp.write_all(b"RFB 003.008\n").await.unwrap();
+            tcp.read_exact(&mut [0u8; 12]).await.unwrap();
+            tcp.write_all(&[1, SEC_VENCRYPT]).await.unwrap();
+            tcp.read_exact(&mut [0u8; 1]).await.unwrap();
+            tcp.write_all(&[0, 2]).await.unwrap();
+            tcp.read_exact(&mut [0u8; 2]).await.unwrap();
+            let mut offer = vec![0u8, 1];
+            offer.extend_from_slice(&VENCRYPT_PLAIN.to_be_bytes());
+            tcp.write_all(&offer).await.unwrap();
+            let mut leaked = Vec::new();
+            let _ = tcp.read_to_end(&mut leaked).await;
+            leaked
+        });
+        let cfg = VncConfig {
+            hostname: "127.0.0.1".into(),
+            port,
+            username: Some("alice".into()),
+            password: Some("top-secret".into()),
+            connect_timeout_secs: 5,
+            ..Default::default()
+        };
+        let result = VncSession::connect_over(cfg, None, DesktopRoute::Direct).await;
+        assert!(matches!(result, Err(TransportError::Unsupported(msg)) if msg.contains("without encryption")));
+        assert!(server.await.unwrap().is_empty());
     }
 
     #[tokio::test]

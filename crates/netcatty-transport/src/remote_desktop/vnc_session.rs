@@ -242,6 +242,7 @@ impl VncSession {
                     negotiated_minor,
                     &progress,
                     timeout,
+                    matches!(route, DesktopRoute::Ssh(_)),
                 )
                 .await?;
                 stream = upgraded;
@@ -517,7 +518,7 @@ impl VncSession {
                             let rh = u16::from_be_bytes([rhdr[6], rhdr[7]]) as u32;
                             let enc = i32::from_be_bytes([rhdr[8], rhdr[9], rhdr[10], rhdr[11]]);
 
-                            if matches!(enc, 0 | 1 | 5 | 6 | 16)
+                            if matches!(enc, 0 | 1 | 5 | 6 | 7 | 16)
                                 && (rx + rw > cur_w || ry + rh > cur_h)
                             {
                                 break 'messages;

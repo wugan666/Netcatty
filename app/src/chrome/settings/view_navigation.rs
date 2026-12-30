@@ -74,7 +74,11 @@ impl SettingsWindowView {
 
     fn navigation_tabs(&self) -> impl Iterator<Item = SettingsTab> + use<> {
         let plugins = self.sidepanel_controller.is_some();
-        SettingsTab::ALL.iter().copied().filter(move |tab| plugins || *tab != SettingsTab::Plugins)
+        SettingsTab::ALL.iter().copied().filter(move |tab| match tab {
+            SettingsTab::Plugins => plugins,
+            SettingsTab::Ai => crate::ai_switch::ai_enabled(),
+            _ => true,
+        })
     }
 
     pub(super) fn focus_navigation(&self, window: &mut Window, cx: &mut Context<Self>) {

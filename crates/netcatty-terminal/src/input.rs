@@ -771,6 +771,25 @@ pub enum PasteOutcome {
 /// - Checks multiline paste confirmation threshold (#3398)
 /// - Wraps in Bracketed Paste (`\x1b[200~...\x1b[201~`) unless disabled (#191)
 /// - Avoids injecting normal-screen cleanup escapes on `ALT_SCREEN` (#3776)
+/// Pasted text may come from a web page or a hostile server. Tabs and line ends
+/// (including U+0085) stay; every other control character becomes visible text, so it can neither
+/// leave the paste frame nor act as Ctrl+C.
+pub fn neutralize_paste_controls(text: &str) -> std::borrow::Cow<'_, str> {
+    let inert = |c: char| !c.is_control() || matches!(c, '\t' | '\r' | '\n' | '\u{85}');
+    if text.chars().all(inert) {
+        return text.into();
+    }
+    text.chars()
+        .map(|c| match c {
+            c if inert(c) => c,
+            '\x7f' => '\u{2421}',
+            '\0'..='\x1f' => char::from_u32(0x2400 + c as u32).unwrap_or('\u{fffd}'),
+            _ => '\u{fffd}',
+        })
+        .collect::<String>()
+        .into()
+}
+
 pub fn prepare_paste(
     raw: &str,
     term_bracketed_paste: bool,
@@ -790,19 +809,16 @@ pub fn prepare_paste(
     }
     let cleaned = strip_zero_width(raw);
     if cleaned.is_empty(){return PasteOutcome::Ready(Bytes::new());}
-    let normalized = cleaned.replace("\r\n", "\r").replace('\n', "\r");
+    let normalized = neutralize_paste_controls(&cleaned).replace("\r\n", "\r").replace('\n', "\r");
     if term_bracketed_paste && !config.disable_bracketed_paste {
-        // Match xterm Clipboard.bracketTextForPaste: only our frame may carry
-        // ESC. Keep pasted escape sequences readable, including literal delimiters.
-        let safe = normalized.replace('\x1b', "\u{241b}");
-        let mut framed = Vec::with_capacity(safe.len() + 12);
+        // Match xterm Clipboard.bracketTextForPaste: only our frame may carry ESC.
+        let mut framed = Vec::with_capacity(normalized.len() + 12);
         framed.extend_from_slice(b"\x1b[200~");
-        framed.extend_from_slice(safe.as_bytes());
+        framed.extend_from_slice(normalized.as_bytes());
         framed.extend_from_slice(b"\x1b[201~");
         PasteOutcome::Ready(Bytes::from(framed))
     } else {
-        // Preserve the existing delimiter guard for unframed writes.
-        PasteOutcome::Ready(Bytes::from(normalized.replace("\x1b[201~", "").into_bytes()))
+        PasteOutcome::Ready(Bytes::from(normalized.into_bytes()))
     }
 }
 

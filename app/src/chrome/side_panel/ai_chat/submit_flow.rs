@@ -17,6 +17,7 @@ pub(super) fn submit_prompt_or_command(
     ai_service: Arc<CattyAiService>,
     cx: &mut App,
 ) {
+    if !crate::ai_switch::ai_enabled() { return; }
     let labels=netcatty_ui::i18n::Messages::current(cx);
     let trimmed = raw_text.trim();
     let plugin = runtime_arc.lock().plugin.clone();

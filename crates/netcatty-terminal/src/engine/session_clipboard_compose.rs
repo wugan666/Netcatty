@@ -18,7 +18,7 @@ impl TerminalSessionEntity {
         if self.status != SessionStatus::Connected {
             return;
         }
-        let command = crate::input::strip_zero_width(text).replace('\x1b', "\u{241b}");
+        let command = crate::input::neutralize_paste_controls(&crate::input::strip_zero_width(text)).into_owned();
         if command.is_empty() {
             return;
         }
@@ -198,7 +198,8 @@ impl TerminalSessionEntity {
 
     pub(super) fn send_paste_lines(&mut self, text: &str, sensitive: bool, cx: &mut Context<Self>) {
         if self.status != SessionStatus::Connected { return; }
-        let mut cleaned = crate::input::strip_zero_width(text).replace("\r\n", "\n").replace('\r', "\n");
+        let mut cleaned = crate::input::neutralize_paste_controls(&crate::input::strip_zero_width(text))
+            .replace("\r\n", "\n").replace('\r', "\n");
         if cleaned.is_empty() {
             return;
         }

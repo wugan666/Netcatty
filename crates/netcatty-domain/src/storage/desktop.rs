@@ -36,6 +36,8 @@ use crate::models::SettingsDiskEnvelope;
 use db::Db;
 use fields::Fields;
 
+const LOCK_GUARD: &str = "netcatty_app_lock_guard_v1";
+
 // Electron uses its lowercase package name for both the profile and Keychain.
 const ELECTRON_NAME: &str = "netcatty";
 impl FileVaultStore {
@@ -664,6 +666,18 @@ impl FileVaultStore {
             Some(position.to_owned()),
         )])?;
         Ok(true)
+    }
+
+    /// A second copy of the App Lock verifier, kept in the database that holds the
+    /// hosts. Whoever deletes or edits the small lock file still meets the lock.
+    pub fn desktop_lock_guard(root: &Path) -> Result<Option<Value>, DomainError> {
+        let Some(data) = active(root) else { return Ok(None) };
+        Ok(data.db.read(LOCK_GUARD)?.and_then(|raw| serde_json::from_str(&raw).ok()))
+    }
+
+    pub fn save_desktop_lock_guard(root: &Path, verifier: Option<&Value>) -> Result<(), DomainError> {
+        let data = active(root).ok_or_else(invalid)?;
+        data.db.commit(&[(LOCK_GUARD, verifier.map(Value::to_string))])
     }
 
     pub fn desktop_lock_path(root: &Path) -> Option<PathBuf> {

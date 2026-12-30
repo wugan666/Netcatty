@@ -194,7 +194,7 @@ pub fn parse_control_line(line: &str) -> Result<ScpControlLine, TransportError> 
         }
         _ => Err(TransportError::Protocol(format!(
             "Unknown SCP control line: {}",
-            &trimmed[..trimmed.len().min(80)]
+            &trimmed[..trimmed.floor_char_boundary(80)]
         ))),
     }
 }
@@ -279,6 +279,10 @@ impl ScpSourceStreamParser {
         while !self.buf.is_empty() {
             if self.phase == ScpParserPhase::AwaitControl {
                 let Some(nl) = self.buf.iter().position(|&b| b == b'\n') else {
+                    // A real control line holds one file name.
+                    if self.buf.len() > 64 * 1024 {
+                        return Err(TransportError::Protocol("SCP control line is too long".into()));
+                    }
                     break;
                 };
                 let line_bytes: Vec<u8> = self.buf.drain(..=nl).collect();
@@ -386,7 +390,7 @@ impl ScpSourceStreamParser {
             if !trimmed.is_empty() {
                 return Err(TransportError::Protocol(format!(
                     "Trailing garbage in SCP stream: {}",
-                    &trimmed[..trimmed.len().min(80)]
+                    &trimmed[..trimmed.floor_char_boundary(80)]
                 )));
             }
         }

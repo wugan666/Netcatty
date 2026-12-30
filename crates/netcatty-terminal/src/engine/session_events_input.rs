@@ -1,5 +1,7 @@
 use super::*;
 
+const MAX_REMOTE_CLIPBOARD: usize = 8 * 1024 * 1024;
+
 impl TerminalSessionEntity {
     pub(crate) fn set_pane_focus(&mut self, focused: bool) {
         if self.pane_focused_in_active_window == focused {
@@ -244,10 +246,13 @@ impl TerminalSessionEntity {
                     self.sink.send_bytes(Bytes::from(reply.into_bytes()));
                 }
                 TerminalSideEvent::ClipboardStore(text) => {
-                    if matches!(
+                    // Only the terminal in use may replace the clipboard. Otherwise a
+                    // server in a background tab could swap what the user just copied.
+                    if self.pane_focused_in_active_window && text.len() <= MAX_REMOTE_CLIPBOARD && matches!(
                         self.config.osc52_clipboard,
                         Osc52Policy::WriteOnly | Osc52Policy::ReadWrite | Osc52Policy::Prompt
                     ) {
+                        let text = crate::input::neutralize_paste_controls(&text).into_owned();
                         cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(text));
                     }
                 }

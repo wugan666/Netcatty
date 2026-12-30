@@ -178,6 +178,8 @@ impl Import {
                     Some(bytes) => write_atomic(&lock_path, &bytes)?,
                     None => fs::remove_file(&lock_path).map_err(io)?,
                 }
+                // Only a profile without a lock adopts one, so it had no second copy.
+                FileVaultStore::save_desktop_lock_guard(&self.new, None)?;
             }
             return Err(error);
         }

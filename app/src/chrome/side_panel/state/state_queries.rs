@@ -227,10 +227,7 @@ impl SidePanelState {
 
     /// Return all tools available for the focused session protocol (built-in + registered plugin pages).
     pub fn available_domain_tools(&self) -> Vec<DomainSidePanelTool> {
-        let mut all: Vec<DomainSidePanelTool> = SidePanelTool::ALL
-            .iter()
-            .map(|t| DomainSidePanelTool::from(*t))
-            .collect();
+        let mut all: Vec<DomainSidePanelTool> = SidePanelTool::offered().map(Into::into).collect();
         for page in &self.plugin_pages {
             if !all.contains(&page.tool) {
                 all.push(page.tool.clone());
@@ -375,6 +372,15 @@ impl SidePanelState {
         if self.tab_layouts.contains_key(&tab) {
             return;
         }
+        // A layout saved before the assistant was removed may still hold its pane.
+        while !crate::ai_switch::ai_enabled() {
+            let ai = collect_side_panel_panes(&layout.root).into_iter()
+                .find(|(_, tool)| **tool == SidePanelTool::AiCatty.into())
+                .map(|(id, _)| id.to_owned());
+            let Some(id) = ai else { break };
+            let Some(rest) = netcatty_domain::side_panel::close_side_panel_pane(&layout, &id) else { return };
+            layout = rest;
+        }
         layout.dock = self.dock.into();
         for (_, tool) in collect_side_panel_panes(&layout.root) {
             if let Some(builtin) = SidePanelTool::from_domain(tool) {
@@ -413,6 +419,9 @@ impl SidePanelState {
     /// If another split pane already hosts `tool`, focuses that pane;
     /// otherwise switches the focused pane to `tool`.
     pub fn open_domain_tool(&mut self, tool: DomainSidePanelTool) {
+        if tool == SidePanelTool::AiCatty.into() && !crate::ai_switch::ai_enabled() {
+            return;
+        }
         self.last_closed_needs_terminal_refocus = false;
         if tool == DomainSidePanelTool::Builtin(BuiltinSidePanelTool::Notes) && self.open {
             if let Some(previous) = self.focused_domain_tool().filter(|previous| previous != &tool) {
@@ -471,10 +480,15 @@ impl SidePanelState {
         if self.sftp_available_for_active_tab() {
             SidePanelTool::Sftp
         } else if self.is_focused_remote_desktop() {
-            SidePanelTool::AiCatty
+            Self::desktop_fallback_tool()
         } else {
             SidePanelTool::Scripts
         }
+    }
+
+    /// Remote desktops without companion SFTP only offer the assistant and Notes.
+    pub(super) fn desktop_fallback_tool() -> SidePanelTool {
+        if crate::ai_switch::ai_enabled() { SidePanelTool::AiCatty } else { SidePanelTool::Notes }
     }
 
     /// Toggle side panel shortcut (`Cmd/Ctrl+\` -> `resolveSidePanelToggleIntent`, `sidepanel-055`):
@@ -501,7 +515,7 @@ impl SidePanelState {
                 ) && !sftp_available
                 {
                     DomainSidePanelTool::from(if self.is_focused_remote_desktop() {
-                        SidePanelTool::AiCatty
+                        Self::desktop_fallback_tool()
                     } else {
                         SidePanelTool::Scripts
                     })

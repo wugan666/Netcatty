@@ -150,10 +150,7 @@ pub struct SidePanelTabLayout {
 
 impl Default for SidePanelTabLayout {
     fn default() -> Self {
-        let order: Vec<DomainSidePanelTool> = SidePanelTool::ALL
-            .iter()
-            .map(|t| DomainSidePanelTool::from(*t))
-            .collect();
+        let order: Vec<DomainSidePanelTool> = SidePanelTool::offered().map(Into::into).collect();
         let placement = order
             .iter()
             .map(|t| (domain_tool_id(t).to_string(), ToolbarItemPlacement::Show))
@@ -173,7 +170,7 @@ impl SidePanelTabLayout {
             order,
             placement: HashMap::new(),
         };
-        let available: Vec<_> = SidePanelTool::ALL.iter().copied().map(Into::into).collect();
+        let available: Vec<_> = SidePanelTool::offered().map(Into::into).collect();
         for tool in &layout.order {
             let id = domain_tool_id(tool);
             let p = serde_json::from_value(raw["placement"][id].clone())
@@ -323,10 +320,7 @@ impl SidePanelTabLayout {
 
 /// Normalize a persisted tab order against default built-in tools (`terminalSidePanelTabs.ts:43-46`).
 pub fn normalize_terminal_side_panel_tab_order(raw: Option<&[&str]>) -> Vec<DomainSidePanelTool> {
-    let defaults: Vec<DomainSidePanelTool> = SidePanelTool::ALL
-        .iter()
-        .map(|t| DomainSidePanelTool::from(*t))
-        .collect();
+    let defaults: Vec<DomainSidePanelTool> = SidePanelTool::offered().map(Into::into).collect();
     let Some(list) = raw else {
         return defaults;
     };
@@ -334,6 +328,9 @@ pub fn normalize_terminal_side_panel_tab_order(raw: Option<&[&str]>) -> Vec<Doma
     let mut seen = HashSet::new();
     for item in list {
         if let Some(tool) = parse_domain_side_panel_tool(item) {
+            if tool == SidePanelTool::AiCatty.into() && !crate::ai_switch::ai_enabled() {
+                continue;
+            }
             let id = domain_tool_id(&tool).to_string();
             if seen.insert(id) {
                 out.push(tool);

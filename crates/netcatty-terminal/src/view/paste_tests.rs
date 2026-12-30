@@ -521,7 +521,7 @@ fn bracketed_paste_preserves_escape_text_without_forwarding_controls() {
                 s.paste_text("plain\x1b[31m", false, cx);
             });
         });
-        assert_eq!(sink.written_utf8(), format!("{confirmed}plain\x1b[31m"));
+        assert_eq!(sink.written_utf8(), format!("{confirmed}plain␛[31m"));
     });
 }
 

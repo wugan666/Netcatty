@@ -39,6 +39,12 @@ impl SidePanelTool {
         Self::AiCatty,
     ];
 
+    /// The tools this build shows, in the default order.
+    pub fn offered() -> impl Iterator<Item = Self> {
+        let ai = crate::ai_switch::ai_enabled();
+        Self::ALL.iter().copied().filter(move |tool| ai || *tool != Self::AiCatty)
+    }
+
     pub const fn id(self) -> &'static str {
         match self {
             Self::Sftp => "sftp",

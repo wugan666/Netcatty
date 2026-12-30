@@ -46,6 +46,9 @@ impl SettingsRuntime {
     }
 
     pub(crate) fn start_external_mcp(&self, handle: &tokio::runtime::Handle) -> Result<(), String> {
+        if !crate::ai_switch::ai_enabled() {
+            return Err("The AI assistant is not part of this build.".into());
+        }
         let server = shared();
         handle.block_on(server.start_with_config(self.external_mcp_config()))?;
         if let Err(e) = handle.block_on(server.configure_http(&self.http_preferences())) {

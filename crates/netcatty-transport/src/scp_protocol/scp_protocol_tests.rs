@@ -5,6 +5,21 @@ mod tests {
     use super::*;
 
     #[test]
+    fn hostile_control_lines_neither_crash_nor_fill_memory() {
+        for pad in 0..4 {
+            let line = "x".repeat(pad) + &"文件".repeat(40);
+            assert!(parse_control_line(&line).is_err());
+            assert!(parse_stat_record(&line, "", Some(0)).is_err());
+        }
+        let mut parser = ScpSourceStreamParser::new("utf-8");
+        let mut fed = 0;
+        while parser.feed(&[b'C'; 8192]).is_ok() {
+            fed += 8192;
+            assert!(fed <= 64 * 1024);
+        }
+    }
+
+    #[test]
     fn stat_errors_require_a_standalone_absence_marker() {
         for (stdout, stderr, code) in [
             ("", "EACCES: lstat '/private/enoent/report.txt'", 2),

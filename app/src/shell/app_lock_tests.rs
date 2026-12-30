@@ -714,3 +714,37 @@ fn expired_shared_idle_deadline_wins_over_first_activity_after_resume() {
     });
     wait_bounds(&mut main, "app-lock-overlay", true);
 }
+
+#[::core::prelude::v1::test]
+fn a_lock_removed_from_disk_stays_locked_until_the_password_is_entered() {
+    let profile = tempfile::tempdir().unwrap();
+    SettingsRuntime::open_in_dir(profile.path().to_path_buf()).unwrap().set_app_lock_password("secret").unwrap();
+    let (_app, shell, mut main) = window(profile.path());
+    main.update(|w, cx| w.render_frame(cx));
+    assert!(main.debug_bounds("app-lock-overlay").is_some());
+    // Another program running as this user switches the lock off behind the app.
+    SettingsRuntime::open_in_dir(profile.path().to_path_buf()).unwrap().clear_app_lock("secret").unwrap();
+    main.update(|w, cx| {
+        shell.update(cx, |s, cx| {
+            // Both ways the running app reads settings again.
+            s.sync_settings_from_disk(cx);
+            s.refresh_lock_preferences(cx);
+            assert!(s.app_lock_runtime.read(cx).is_locked());
+        });
+        w.render_frame(cx);
+    });
+    assert!(main.debug_bounds("app-lock-overlay").is_some());
+    for (password, opens) in [("wrong", false), ("secret", true)] {
+        main.update(|w, cx| {
+            let input = shell.read(cx).app_lock_input.clone();
+            input.update(cx, |s, cx| s.set_value(password, w, cx));
+            w.render_frame(cx);
+        });
+        click(&mut main, "app-lock-unlock-btn");
+        if opens {
+            wait_bounds(&mut main, "app-lock-overlay", false);
+        } else {
+            wait_bounds(&mut main, "app-lock-error", true);
+        }
+    }
+}

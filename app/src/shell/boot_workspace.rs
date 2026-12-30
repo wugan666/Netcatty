@@ -70,7 +70,9 @@ impl NetcattyShell {
         }
         if let Some(ref rt) = settings_runtime {
             #[cfg(not(test))]
-            crate::chrome::settings::tab_ai::sponsors::start(rt.root_dir(), cx);
+            if crate::ai_switch::ai_enabled() {
+                crate::chrome::settings::tab_ai::sponsors::start(rt.root_dir(), cx);
+            }
             if let Err(err) =
                 netcatty_transport::local_pty::configure_temp_dir_preference(rt.root_dir())
             {
@@ -250,6 +252,9 @@ impl NetcattyShell {
             let shell=cx.weak_entity();
             cx.defer(move |cx|{let _=shell.update(cx, |s,cx|s.start_saved_forwards(cx));});
         }
+        if let Some(Err(error)) = settings_runtime.as_ref().map(SettingsRuntime::protect_lock_file) {
+            eprintln!("Could not protect the App Lock setting: {error}");
+        }
         let app_lock_runtime = shared_lock.unwrap_or_else(|| {
             let configured = settings_runtime.as_ref().is_some_and(|rt| rt.is_app_lock_configured());
             cx.new(|_| {
@@ -304,7 +309,7 @@ impl NetcattyShell {
         let app_lock_focus = AppLockFocusHandles::new(cx);
         let mcp = netcatty_transport::external_mcp_loopback::shared();
         let quick_controls = QuickControlsState {
-            show_external_mcp_toggle: window_role == ShellWindowRole::Primary,
+            show_external_mcp_toggle: window_role == ShellWindowRole::Primary && crate::ai_switch::ai_enabled(),
             external_mcp_enabled: mcp.is_running(),
             ..QuickControlsState::default()
         };

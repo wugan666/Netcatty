@@ -141,7 +141,8 @@ impl SettingsRuntime {
             initial
         };
         if let Some(path)=netcatty_domain::FileVaultStore::desktop_lock_path(&root_dir){
-            desktop_lock::load(&path,&mut envelope)?;
+            let guard=netcatty_domain::FileVaultStore::desktop_lock_guard(&root_dir)?;
+            desktop_lock::load_guarded(&path,guard,&mut envelope)?;
         }
         #[cfg(any(target_os = "linux", windows))]
         if let Some(config) = envelope.settings.extras.get_mut("externalEditor") {
@@ -296,6 +297,10 @@ impl SettingsRuntime {
 
     pub(crate) fn restore_external_mcp(&mut self, start: impl FnOnce(&Self) -> Result<(), String>) -> Result<(), String> {
         if crate::upgrade_pending() {
+            return Ok(());
+        }
+        if !crate::ai_switch::ai_enabled() {
+            netcatty_transport::external_mcp_loopback::shared().stop();
             return Ok(());
         }
         let privacy = self.publish_ai_privacy();

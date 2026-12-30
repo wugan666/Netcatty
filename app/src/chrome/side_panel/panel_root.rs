@@ -123,9 +123,11 @@ pub fn render_side_panel<V: 'static>(
             .unwrap_or_else(|| "pane-1".to_string());
         let tool = first_pane
             .map(|p| DomainSidePanelTool::from(p.tool))
-            .unwrap_or(DomainSidePanelTool::Builtin(
-                netcatty_domain::side_panel::BuiltinSidePanelTool::Ai,
-            ));
+            .unwrap_or(DomainSidePanelTool::Builtin(if crate::ai_switch::ai_enabled() {
+                netcatty_domain::side_panel::BuiltinSidePanelTool::Ai
+            } else {
+                netcatty_domain::side_panel::BuiltinSidePanelTool::Notes
+            }));
         let mut layout = netcatty_domain::side_panel::create_side_panel_layout(tool, pane_id);
         layout.dock = state.dock.into();
         fallback_layout = layout;

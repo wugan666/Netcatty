@@ -2085,3 +2085,17 @@ fn block_selection_paints_only_the_copied_columns_in_every_row() {
     assert_eq!(engine.snapshot(false).selection_ranges, vec![(0, 1..4), (1, 1..4), (2, 1..4)]);
     assert_eq!(engine.copy_selection(true).unwrap().lines().collect::<Vec<_>>(), ["123", "bcd", "vwx"]);
 }
+
+#[test]
+fn pasted_control_characters_become_visible_text() {
+    let cfg = TerminalConfig::default();
+    let ready = |text: &str, bracketed| match prepare_paste(text, bracketed, false, &cfg, true) {
+        PasteOutcome::Ready(bytes) => String::from_utf8(bytes.to_vec()).unwrap(),
+        _ => panic!("expected a ready paste"),
+    };
+    let hostile = "a\x03b\x1b[201~c\x7fd\u{9b}e\tf\r\ng";
+    let safe = "a\u{2403}b\u{241b}[201~c\u{2421}d\u{fffd}e\tf\rg";
+    assert_eq!(ready(hostile, false), safe);
+    assert_eq!(ready(hostile, true), format!("\x1b[200~{safe}\x1b[201~"));
+    assert_eq!(ready("中文 👩‍💻", false), ready("中文 👩‍💻", false).replace('\u{241b}', ""));
+}

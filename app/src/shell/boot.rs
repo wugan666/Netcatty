@@ -649,9 +649,11 @@ impl NetcattyShell {
             on_close_pane: Some(Arc::new(move |sid| {
                 let _ = term_tx_close.try_send((sid, TerminalUiCommand::Toolbar(TerminalToolbarItem::ClosePane)));
             })),
-            on_ask_ai: Some(Arc::new(move |sid, selected_text| {
-                let _ = ask_ai_tx.try_send((sid, selected_text));
-            })),
+            on_ask_ai: crate::ai_switch::ai_enabled().then(|| {
+                Arc::new(move |sid, selected_text| {
+                    let _ = ask_ai_tx.try_send((sid, selected_text));
+                }) as Arc<dyn Fn(String, String) + Send + Sync>
+            }),
             on_open_url_for_session: Some(std::rc::Rc::new({
                 let url_owner = cx.weak_entity();
                 move |sid, url, open_internal, cx| {

@@ -19,7 +19,7 @@ pub(super) fn attach_terminal_tab_advanced_sections(
     let local_start_dir_state = local_start_dir_state.clone();
     let x11_display_state = x11_display_state.clone();
     use crate::chrome::side_panel::state::SidePanelTool;
-    let panel_options = SidePanelTool::ALL.iter().map(|tool| {
+    let panel_options = SidePanelTool::offered().map(|tool| {
         let id = tool.id();
         let label = messages.lookup(&format!("settings.terminal.sidePanel.pane.{id}")).unwrap_or(id);
         (id, label)

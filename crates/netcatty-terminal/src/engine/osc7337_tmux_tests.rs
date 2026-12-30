@@ -185,3 +185,36 @@ fn osc7337_tmux_disconnect_drops_partial_request_and_direct_osc_still_works() {
     e.feed_bytes(format!("{plain}{frame}{plain}").as_bytes());
     assert_eq!(e.drain_side_events().iter().filter(|ev| matches!(ev,TerminalSideEvent::Osc7337ExternalEditor{payload} if payload == DATA)).count(), 3);
 }
+
+#[cfg(feature = "ui-tests")]
+#[::core::prelude::v1::test]
+fn only_the_focused_terminal_may_replace_the_clipboard() {
+    use crate::backend::RecordingByteSink;
+    use gpui_kit::{AppContext as _, ClipboardItem, TestAppContext};
+    TestAppContext::single().update(|cx| {
+        let session = cx.new(|cx| {
+            let mut s = TerminalSessionEntity::new(
+                "fake", "test", "fixture", "ssh", RecordingByteSink::new(), None, None,
+                TerminalConfig::default(), cx,
+            );
+            s.set_status(SessionStatus::Connected, cx);
+            s
+        });
+        let clipboard = |cx: &gpui_kit::App| cx.read_from_clipboard().and_then(|i| i.text());
+        cx.write_to_clipboard(ClipboardItem::new_string("mine".into()));
+        // "remote\x03" in base64.
+        let osc = b"\x1b]52;c;cmVtb3RlAw==\x07";
+        session.update(cx, |s, cx| {
+            s.set_pane_focus(false);
+            s.engine.feed_bytes(osc);
+            s.drain_engine_side_events(cx);
+        });
+        assert_eq!(clipboard(cx).as_deref(), Some("mine"));
+        session.update(cx, |s, cx| {
+            s.set_pane_focus(true);
+            s.engine.feed_bytes(osc);
+            s.drain_engine_side_events(cx);
+        });
+        assert_eq!(clipboard(cx).as_deref(), Some("remote\u{2403}"));
+    });
+}

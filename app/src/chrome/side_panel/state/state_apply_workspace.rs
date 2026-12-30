@@ -64,6 +64,9 @@ impl SidePanelState {
                     for offset in 1..=SidePanelTool::ALL.len() {
                         let candidate =
                             SidePanelTool::ALL[(current_pos + offset) % SidePanelTool::ALL.len()];
+                        if candidate == SidePanelTool::AiCatty && !crate::ai_switch::ai_enabled() {
+                            continue;
+                        }
                         if candidate == current_tool || !self.has_tool(candidate) {
                             let focused = focus_side_panel_pane(&existing, &pane_id);
                             let updated =
@@ -177,7 +180,7 @@ impl SidePanelState {
                         .panes
                         .first()
                         .map(|p| DomainSidePanelTool::from(p.tool))
-                        .unwrap_or(DomainSidePanelTool::Builtin(BuiltinSidePanelTool::Ai));
+                        .unwrap_or(Self::desktop_fallback_tool().into());
                     let initial_id = self
                         .panes
                         .first()

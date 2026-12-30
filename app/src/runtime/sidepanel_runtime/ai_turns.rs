@@ -8,6 +8,9 @@ impl LiveSidePanelController {
     // the HTTP pool only on first AI use. Leave failures retryable and never
     // hold the initialization lock over an await.
     pub(super) fn ai_service(&self) -> Result<Arc<CattyAiService>, TransportError> {
+        if !crate::ai_switch::ai_enabled() {
+            return Err(TransportError::Unsupported("The AI assistant is not part of this build".into()));
+        }
         let mut slot = self.ai_service.write();
         if let Some(service) = slot.as_ref() {
             return Ok(service.clone());
