@@ -227,6 +227,7 @@ impl LiveWorkspaceController {
             TerminalLaunchSpec::Local(config)=>config.startup_command=Some(command),
             TerminalLaunchSpec::Ssh(config) => {
                 config.startup_command = Some(command);
+                config.exec_command = None;
                 config.startup_command_is_session_override = true;
             }
             _=>return Err("This terminal cannot open a separate tmux connection".into()),

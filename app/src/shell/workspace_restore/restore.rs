@@ -30,6 +30,7 @@ impl NetcattyShell {
         let Some(launch) = self.pane_launch_from_restore(workspace, &pane) else {
             return false;
         };
+        let launch = enter_saved_tmux(launch, &pane);
         let host = pane.host_id.as_deref().and_then(|id| self.resolved_session_host(workspace, id));
         let tab = self.tabs.iter().find(|tab| tab.id == workspace).cloned().map(|mut tab| {
             tab.host_id = pane.host_id;
@@ -392,6 +393,8 @@ impl NetcattyShell {
         pane.tab_id = id.clone();
         pane.title = source.display_title(cx).to_owned();
         pane.last_cwd = None;
+        // Copying a tmux tab opens a plain shell beside it.
+        pane.tmux_target = run.as_ref().and_then(|run| run.tmux.clone());
         if let Some(run) = &run {
             pane.title.clone_from(&run.title);
             // Reconnecting must repeat the command instead of re-reading the saved host.
@@ -497,6 +500,64 @@ impl NetcattyShell {
         cx.notify();
     }
 
+    /// The snapshot shared with Electron marks every pane as waiting for a manual
+    /// reconnect. With automatic reconnection on, bring those shells back instead.
+    fn reopen_restored_session(&mut self, tab: &str, sid: &str, cx: &mut Context<Self>) {
+        let enabled = self.settings_runtime.as_ref()
+            .is_some_and(|store| store.settings().terminal_settings.ssh_auto_reconnect_enabled);
+        if !enabled || self.app_locked {
+            return;
+        }
+        if self.active_tab_id == tab {
+            self.reconnect_terminal_session(sid, cx);
+            return;
+        }
+        self.reopening_sessions.push_back((tab.to_owned(), sid.to_owned()));
+        if self.reopening_sessions.len() > 1 {
+            return;
+        }
+        // Hidden tabs follow one at a time: the visible one gets the first
+        // connection, and by then its measured size is known for the others.
+        cx.spawn(async move |shell, cx| {
+            loop {
+                cx.background_executor().timer(std::time::Duration::from_millis(300)).await;
+                let more = shell.update(cx, |shell, cx| {
+                    if shell.app_locked {
+                        return true;
+                    }
+                    if let Some((tab, sid)) = shell.reopening_sessions.front().cloned() {
+                        shell.reopen_hidden_session(&tab, &sid, cx);
+                        shell.reopening_sessions.pop_front();
+                    }
+                    !shell.reopening_sessions.is_empty()
+                });
+                if !matches!(more, Ok(true)) {
+                    return;
+                }
+            }
+        }).detach();
+    }
+
+    fn reopen_hidden_session(&mut self, tab: &str, sid: &str, cx: &mut Context<Self>) {
+        let Some(session) = self.workspace_controller.sessions.get_session(sid) else { return };
+        // It may have been reconnected by hand in the meantime.
+        if !session.read(cx).restore_disconnected {
+            return;
+        }
+        let single = |id: &str| self.workspace_controller.get_workspace(id)
+            .is_some_and(|ws| ws.read(cx).root.pane_count() == 1);
+        let visible = self.workspace_controller.focused_session_id(&self.active_tab_id, cx)
+            .filter(|_| single(tab) && single(&self.active_tab_id))
+            .and_then(|id| self.workspace_controller.sessions.get_session(&id));
+        if let Some(visible) = visible {
+            // An unseen terminal has no layout yet. Without this, a shared tmux
+            // session shrinks to 80x24 and jumps back when the tab is opened.
+            let (cols, rows) = visible.read(cx).engine.dimensions();
+            session.update(cx, |session, cx| session.resize_grid(cols as u16, rows as u16, cx));
+        }
+        self.reconnect_terminal_session(sid, cx);
+    }
+
     pub(in crate::shell) fn restore_terminal_workspace(
         &mut self,
         tab: &WorkTabItem,
@@ -516,7 +577,7 @@ impl NetcattyShell {
             .iter()
             .filter_map(|(id, p)| {
                 self.pane_launch_from_restore(&tab.id, p)
-                    .map(|s| (id.clone(), s))
+                    .map(|s| (id.clone(), enter_saved_tmux(s, p)))
             })
             .collect();
         let surfaces = self.workspace_desktop_views(&saved,cx);
@@ -597,7 +658,7 @@ impl NetcattyShell {
                 let network_device = interaction_host.as_ref().is_some_and(netcatty_domain::protocol::is_terminal_network_device);
                 let supported_shell = self.workspace_controller.sessions.session_launch_spec(id)
                     .is_some_and(supports_restored_directory);
-                if restore_cwd && supported_shell && !network_device
+                if restore_cwd && supported_shell && !network_device && pane.tmux_target.is_none()
                     && (pane.protocol == "local" || (pane.protocol == "ssh"
                         && !pane.require_fresh_connection
                         && interaction_host.as_ref().is_none_or(|h| h.mosh_enabled != Some(true) && h.et_enabled != Some(true))))
@@ -616,8 +677,11 @@ impl NetcattyShell {
                     entity.update(cx, |s, _| s.host_id = pane.host_id.clone());
                 }
                 self.bind_terminal_tab(&pane_tab, id, cx);
-                if local_transport && !self.app_locked && !saved.awaiting_reconnect.contains(id) {
+                let waiting = saved.awaiting_reconnect.contains(id);
+                if local_transport && !self.app_locked && !waiting {
                     self.reconnect_terminal_session(id, cx);
+                } else if waiting && matches!(pane.protocol.as_str(), "local" | "ssh" | "mosh" | "et") {
+                    self.reopen_restored_session(&tab.id, id, cx);
                 }
             }
         }

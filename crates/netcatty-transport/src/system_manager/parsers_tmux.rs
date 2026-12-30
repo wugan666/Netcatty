@@ -17,6 +17,18 @@ pub fn build_tmux_tab_command(session_name: &str, window_index: Option<u32>) -> 
     format!("{CLEAR_STARTUP_OUTPUT} tmux set-option -t {session} mouse on \\; attach -t {target}")
 }
 
+/// The same attach as a program for the SSH server to run. Nothing is typed, so
+/// the shell history stays clean. The user's login shell supplies PATH and takes
+/// over after a detach. No backslashes: fish would interpret them in quotes.
+pub fn build_tmux_exec_command(session_name: &str, window_index: Option<u32>) -> String {
+    let session = sh_quote(session_name);
+    let target = tmux_target(session_name, window_index, None);
+    let attach = format!("tmux set-option -t {session} mouse on \";\" attach -t {target}");
+    let shell = "\"${SHELL:-/bin/sh}\"";
+    let script = format!("{shell} -lc {}; exec {shell} -l", sh_quote(&attach));
+    format!("exec /bin/sh -c {}", sh_quote(&script))
+}
+
 pub fn tmux_target(
     session_name: &str,
     window_index: Option<u32>,

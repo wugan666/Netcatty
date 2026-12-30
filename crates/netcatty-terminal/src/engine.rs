@@ -263,6 +263,7 @@ pub struct TerminalSessionEntity {
     pub address: String,
     pub connection_address: String,
     pub network_target: Option<netcatty_domain::models::settings::SessionNetworkTarget>,
+    pub tmux_target: Option<netcatty_domain::models::settings::SessionTmuxTarget>,
     pub ssh_transport: Option<netcatty_domain::models::settings::SessionSshTransport>,
     pub require_fresh_connection: bool,
     /// Explicitly temporary launch target. Appearance also treats missing saved profiles as ephemeral.

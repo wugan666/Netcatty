@@ -178,6 +178,7 @@ impl LiveWorkspaceController {
                 s.cwd = pane.last_cwd.clone();
                 s.network_target = network_target;
                 s.ssh_transport = pane.ssh_transport.clone();
+                s.tmux_target = pane.tmux_target.clone();
                 s.require_fresh_connection = pane.require_fresh_connection;
                 s.ephemeral_host = pane.ephemeral_host;
                 s.custom_name = saved.session_names.get(&sid).cloned();

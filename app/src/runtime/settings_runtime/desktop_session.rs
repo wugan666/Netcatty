@@ -46,6 +46,9 @@ pub(super) fn encode(snapshot: &SessionRestoreSnapshot<RestoredWorkspace>) -> Va
                 "workspaceId":group.map(|_| &tab.tab_id), "customName":ws.and_then(|w| w.session_names.get(sid)),
                 "fontSize":ws.and_then(|w| w.session_font_sizes.get(sid)), "charset":ws.and_then(|w| w.session_charsets.get(sid))
             });
+            if let Some(tmux) = &pane.tmux_target {
+                row["tmuxTarget"] = json!(tmux);
+            }
             if let Some(companion) = &pane.desktop_companion {
                 row["remoteDesktopCompanion"] = true.into();
                 row[format!("{}Config", pane.protocol)] = json!(companion)[&pane.protocol].clone();
@@ -127,6 +130,12 @@ fn session(row: &Value) -> Option<SessionRestoreTab> {
         fields["networkTarget"] = json!({"hostname": hostname, "username": username, "port": port});
         fields["selectedPort"] = json!(port);
         if matches!(protocol, "ssh" | "mosh" | "et") {
+            // Only a session name crosses the boundary; the command is rebuilt from it.
+            let tmux = &row["tmuxTarget"];
+            if let Some(name) = text(&tmux["session"]).filter(|name| !name.chars().any(char::is_control)) {
+                let window = tmux["window"].as_u64().and_then(|n| u32::try_from(n).ok());
+                fields["tmuxTarget"] = json!({"session": name, "window": window});
+            }
             fields["sshTransport"] = json!({
                 "protocol": protocol, "moshEnabled": row["moshEnabled"].as_bool(),
                 "etEnabled": row["etEnabled"].as_bool()
@@ -492,6 +501,26 @@ mod tests {
         );
         raw["version"] = json!(2);
         assert!(convert(&raw.to_string()).is_none());
+    }
+
+    #[test]
+    fn tmux_tab_keeps_its_session_name_but_never_a_command() {
+        let row = |tmux: Value| json!({
+            "id":"t", "hostId":"h", "hostname":"example.test", "hostLabel":"Lab",
+            "username":"u", "protocol":"ssh", "tmuxTarget":tmux
+        });
+        let file = |tmux| json!({
+            "version":1, "savedAt":1, "activeTabId":"t", "tabOrder":["t"],
+            "sessions":[row(tmux)], "workspaces":[]
+        }).to_string();
+        let first = convert(&file(json!({"session":"dev it's", "window":2, "command":"secret"}))).unwrap();
+        let encoded = encode(&first).to_string();
+        assert!(!encoded.contains("secret"));
+        let target = convert(&encoded).unwrap().tabs[0].tmux_target.clone().unwrap();
+        assert_eq!((target.session.as_str(), target.window), ("dev it's", Some(2)));
+        for bad in [json!(null), json!("dev"), json!({"session":""}), json!({"session":"a\nb"}), json!({"window":1})] {
+            assert!(convert(&file(bad)).unwrap().tabs[0].tmux_target.is_none());
+        }
     }
 
     #[test]

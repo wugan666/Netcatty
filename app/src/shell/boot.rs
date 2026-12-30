@@ -377,6 +377,7 @@ impl NetcattyShell {
                                 if blocked {
                                     let Some(pane) = layout.panes.get(&layout.focused_session_id) else { return false };
                                     *tab = netcatty_domain::models::settings::SessionRestoreTab {
+                                        tmux_target: None,
                                         tab_id: tab.tab_id.clone(), title: tab.title.clone(), ..pane.clone()
                                     };
                                 }

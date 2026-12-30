@@ -727,6 +727,15 @@ pub struct SessionNetworkTarget {
     pub port: Option<u16>,
 }
 
+/// The tmux session a tab was opened for. A name, never a command: reconnecting
+/// and restoring the tab build the attach command from it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SessionTmuxTarget {
+    pub session: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub window: Option<u32>,
+}
+
 /// SSH-family declaration at session creation. An absent flag still inherits from the Vault.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -811,6 +820,8 @@ pub struct SessionRestoreTab {
     pub require_fresh_connection: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub network_target: Option<SessionNetworkTarget>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tmux_target: Option<SessionTmuxTarget>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub desktop_companion: Option<SessionDesktopCompanion>,
     #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "read_session_ssh_transport")]

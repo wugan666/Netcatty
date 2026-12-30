@@ -116,6 +116,7 @@ impl NetcattyShell {
             || None,
         );
         SessionRestoreTab {
+            tmux_target: None,
             tab_id: uuid::Uuid::new_v4().to_string(),
             title: entry.label.clone(),
             host_id: Some(entry.id.clone()),
@@ -439,6 +440,7 @@ impl NetcattyShell {
             return None;
         };
         Some(SessionRestoreTab {
+            tmux_target: None,
             tab_id: id.to_owned(),
             title: tab.title.clone(),
             address: tab.address.clone(),

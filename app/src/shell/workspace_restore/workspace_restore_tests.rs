@@ -1578,6 +1578,7 @@ while os.read(0, 128): pass
         ui.read(|cx| {
             let s = shell.read(cx);
             let mut pane = SessionRestoreTab {
+                tmux_target: None,
                 desktop_companion: None,
                 tab_id: "net-1".into(),
                 host_id: Some("deleted-host".into()),

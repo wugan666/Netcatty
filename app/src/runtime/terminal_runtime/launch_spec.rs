@@ -33,6 +33,19 @@ pub enum TerminalLaunchSpec {
 }
 
 impl TerminalLaunchSpec {
+    /// Size of the first PTY. Later changes arrive as resizes.
+    pub(super) fn set_dimensions(&mut self, cols: u16, rows: u16) {
+        let (c, r) = match self {
+            Self::Local(config) => (&mut config.cols, &mut config.rows),
+            Self::Ssh(config) => (&mut config.cols, &mut config.rows),
+            Self::Telnet(config) => (&mut config.cols, &mut config.rows),
+            Self::Mosh(config) => (&mut config.cols, &mut config.rows),
+            Self::EternalTerminal(config) => (&mut config.cols, &mut config.rows),
+            Self::Serial(_) | Self::Plugin(_) => return,
+        };
+        (*c, *r) = (cols, rows);
+    }
+
     pub(crate) fn plugin(host: &netcatty_domain::models::Host) -> Option<Self> {
         let protocol = host.protocol.as_ref()?.as_str();
         let raw = host.plugin_connection.as_ref()?;

@@ -855,6 +855,31 @@ async fn tmux_env_parsers_socket_fallback_and_mutating_exec_once() {
         "printf '\\033[H\\033[2J\\033[3J'; tmux set-option -t 'it'\"'\"'s' mouse on \\; attach -t 'it'\"'\"'s':2"
     );
 
+    // The program form reaches tmux through nested quotes and leaves a login shell.
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        for (name, body) in [
+            ("tmux", "#!/bin/sh\nprintf '<%s>' \"$@\"\n"),
+            ("login", "#!/bin/sh\n[ \"$1\" = -lc ] && exec /bin/sh -c \"$2\"\nprintf 'shell%s' \"$1\"\n"),
+        ] {
+            let path = dir.path().join(name);
+            std::fs::write(&path, body).unwrap();
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        let out = std::process::Command::new("/bin/sh")
+            .args(["-c", &build_tmux_exec_command("it's $HOME", Some(2))])
+            .env("PATH", format!("{}:/usr/bin:/bin", dir.path().display()))
+            .env("SHELL", dir.path().join("login"))
+            .output().unwrap();
+        assert_eq!(
+            String::from_utf8_lossy(&out.stdout),
+            "<set-option><-t><it's $HOME><mouse><on><;><attach><-t><it's $HOME:2>shell-l"
+        );
+        assert!(!build_tmux_exec_command("dev", None).contains('\\'));
+    }
+
     // Mutating tmux command executes ONCE on silent success
     let kill_count = Arc::new(AtomicUsize::new(0));
     let kc = kill_count.clone();

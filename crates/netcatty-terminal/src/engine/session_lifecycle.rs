@@ -225,6 +225,7 @@ impl TerminalSessionEntity {
             label: label_str,
             connection_address: address_str.clone(),
             network_target: None,
+            tmux_target: None,
             ssh_transport: None,
             require_fresh_connection: false,
             ephemeral_host: false,

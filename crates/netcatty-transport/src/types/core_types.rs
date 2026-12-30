@@ -665,6 +665,10 @@ pub struct SshConnectConfig {
     /// Other startup commands are inherited from the saved host.
     #[serde(default)]
     pub startup_command_is_session_override: bool,
+    /// Program the server runs in the PTY instead of the login shell. Unlike a
+    /// startup command it is never typed, so it stays out of the shell history.
+    #[serde(default)]
+    pub exec_command: Option<String>,
     #[serde(skip)]
     pub host_key_policy: HostKeyPolicy,
 }
@@ -719,6 +723,7 @@ impl Default for SshConnectConfig {
             env: Vec::new(),
             startup_command: None,
             startup_command_is_session_override: false,
+            exec_command: None,
             host_key_policy: HostKeyPolicy::Prompt,
         }
     }

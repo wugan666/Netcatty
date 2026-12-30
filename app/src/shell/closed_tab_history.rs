@@ -156,6 +156,7 @@ impl NetcattyShell {
             let source = self.desktop_targets.get(tab_id).and_then(|t| t.clone_source());
             let selected_port = source.as_ref().and_then(|d| d.target.port).or(selected_port);
             let pane = netcatty_domain::models::settings::SessionRestoreTab {
+                tmux_target: None,
                 desktop_companion: source.as_ref().and_then(|d| d.companion.clone()),
                 ephemeral_host: tab.host_id.is_none(),
                 require_fresh_connection: source.as_ref().is_some_and(|d| d.require_fresh_connection),

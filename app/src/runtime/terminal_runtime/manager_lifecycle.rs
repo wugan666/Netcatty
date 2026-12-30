@@ -345,6 +345,11 @@ impl TerminalSessionManager {
             ),
             Ordering::Release,
         );
+        // The view reports only changes. A new transport has to start at the size
+        // already on screen, or a full-screen program stays at 80x24.
+        let (cols, rows) = entry.entity.read(cx).engine.dimensions();
+        let (cols, rows) = (cols as u16, rows as u16);
+        *new_adapter.last_dims.lock() = (cols, rows);
         self.recording_attempts.retain(|old| old.strong_count() > 0);
         self.recording_attempts.push(Arc::downgrade(&new_adapter.recording));
         entry.ui_events=ui_tx.clone();
@@ -391,6 +396,7 @@ impl TerminalSessionManager {
 
         Self::watch_session_log(&entry.entity, &new_adapter, cx);
         let mut launch = environment::launch(&entry.spec, self.settings_profile.as_deref());
+        launch.set_dimensions(cols, rows);
         entry.launch_policies = launch_policies(&launch);
         if entry.auto_attempt > 0 {
             if let TerminalLaunchSpec::Ssh(config) = &mut launch {

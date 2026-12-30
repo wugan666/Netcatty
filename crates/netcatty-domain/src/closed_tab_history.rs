@@ -639,6 +639,7 @@ mod tests {
 
     fn ssh_pane(id: &str, host_id: &str) -> SessionRestoreTab {
         SessionRestoreTab {
+            tmux_target: None,
             desktop_companion: None,
             ephemeral_host: false,
             require_fresh_connection: false,
@@ -663,6 +664,7 @@ mod tests {
 
     fn local_pane(id: &str) -> SessionRestoreTab {
         SessionRestoreTab {
+            tmux_target: None,
             desktop_companion: None,
             ephemeral_host: false,
             require_fresh_connection: false,

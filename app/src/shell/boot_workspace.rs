@@ -843,6 +843,7 @@ impl NetcattyShell {
             quick_switcher_open: false,
             quick_switcher_previous_focus: None,
             pending_cwd_persist: None,
+            reopening_sessions: Default::default(),
             restored_workspaces,
             local_sessions,
             quick_shells:Vec::new(),

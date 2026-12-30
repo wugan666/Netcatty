@@ -558,6 +558,8 @@ pub struct NetcattyShell {
     quick_switcher_previous_focus: Option<FocusHandle>,
     quick_shells:Vec<netcatty_transport::LocalShellInfo>,
     pending_cwd_persist: Option<gpui_kit::Task<()>>,
+    /// Hidden restored terminals still to be connected, as (tab, session).
+    reopening_sessions: std::collections::VecDeque<(String, String)>,
     restored_workspaces:std::collections::BTreeMap<String,crate::runtime::workspace_runtime::RestoredWorkspace>,
     local_sessions:HashMap<String,netcatty_domain::models::settings::RestoredLocalShell>,
     quick_switcher_input: Entity<InputState>,

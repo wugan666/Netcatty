@@ -243,10 +243,11 @@ impl SshTransport {
             )
             .await
             .map_err(|e| TransportError::Io(format!("PTY request failed: {e}")))?;
-        channel
-            .request_shell(true)
-            .await
-            .map_err(|e| TransportError::Io(format!("shell request failed: {e}")))?;
+        match config.exec_command.as_deref() {
+            Some(command) => channel.exec(true, command).await,
+            None => channel.request_shell(true).await,
+        }
+        .map_err(|e| TransportError::Io(format!("shell request failed: {e}")))?;
 
         let (mut ch_read, ch_write) = channel.split();
         let buffered_liveness_output = if confirm_reused_liveness {

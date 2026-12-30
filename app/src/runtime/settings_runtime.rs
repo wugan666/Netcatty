@@ -600,6 +600,7 @@ impl SettingsRuntime {
                         let first = layout.root.collect_session_ids().into_iter().next()?;
                         let pane = layout.panes.get(&first)?;
                         return Some(SessionRestoreTab {
+                            tmux_target: None,
                             tab_id: t.id.clone(),
                             title: layout.custom_name.clone().unwrap_or_else(|| "Workspace".into()),
                             ..pane.clone()
@@ -622,6 +623,7 @@ impl SettingsRuntime {
                 let require_fresh_connection = single_pane.is_some_and(|pane| pane.require_fresh_connection);
                 let desktop_clone = desktop_clones.get(&t.id);
                 Some(SessionRestoreTab {
+                    tmux_target: None,
                     ephemeral_host: false,
                     require_fresh_connection: desktop_clone.map_or(require_fresh_connection, |d| d.require_fresh_connection),
                     desktop_companion: desktop_clone.and_then(|d| d.companion.clone()),
@@ -722,6 +724,7 @@ impl SettingsRuntime {
                 .filter(|pane| pane.host_id.is_some() || tab.tab_id.starts_with("tab-detached-"))
             else { return true };
             let repaired = SessionRestoreTab {
+                tmux_target: None,
                 tab_id: tab.tab_id.clone(),
                 title: tab.title.clone(),
                 ..pane.clone()
@@ -757,6 +760,7 @@ impl SettingsRuntime {
 
 fn empty_workspace_tab(tab_id: String, title: String) -> SessionRestoreTab {
     SessionRestoreTab {
+        tmux_target: None,
         tab_id, title, protocol: "ssh".into(), host_id: None, ephemeral_host: false, desktop_companion: None,
         require_fresh_connection: false, network_target: None, ssh_transport: None,
         serial_config: None, local: Default::default(), selected_port: None,

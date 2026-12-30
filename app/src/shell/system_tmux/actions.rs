@@ -188,10 +188,9 @@ impl NetcattyShell {
         let suffix = index.map(|i| format!(":{i}")).unwrap_or_default();
         // A regular tab shares every shortcut, paste rule and menu with the other
         // terminals. The popup remains for terminals whose connection cannot be reused.
-        let attach = crate::shell::workspace_restore::SessionCommand {
-            command: netcatty_transport::system_manager::build_tmux_tab_command(name, index),
-            title: format!("tmux: {name}{suffix}"),
-        };
+        let attach = crate::shell::workspace_restore::SessionCommand::tmux(
+            netcatty_domain::models::settings::SessionTmuxTarget { session: name.to_owned(), window: index },
+        );
         if self.open_session_command_tab(&source, attach, window, cx) {
             return;
         }

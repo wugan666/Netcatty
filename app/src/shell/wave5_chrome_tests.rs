@@ -339,7 +339,7 @@ fn tmux_command_opens_beside_its_terminal_and_focused_terminals_keep_control_cho
     super::ui_test_support::wait(&mut ui, "connected", |ui| {
         ui.read(|cx| shell.read(cx).tabs[0].status == SessionStatus::Connected)
     });
-    let run = || SessionCommand { command: "echo tab-$((40+2))".into(), title: "tmux: dev:2".into() };
+    let run = || SessionCommand { command: "echo tab-$((40+2))".into(), title: "tmux: dev:2".into(), tmux: None };
     let session = ui.update(|w, cx| shell.update(cx, |s, cx| {
         assert!(!s.open_session_command_tab("missing", run(), w, cx));
         let first = s.active_tab_id.clone();
