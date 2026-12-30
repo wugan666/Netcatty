@@ -611,8 +611,8 @@ async fn kubectl_run_maps_unreachable_and_keeps_forbidden() {
 #[test]
 fn gpu_parsers_cover_nvidia_11col_and_ascend_cann24_and_multichip_and_processes() {
     let script = accelerator_collect_script_posix();
-    assert!(script.starts_with("exec sh -c \""));
-    assert!(script.contains("sed -n '"));
+    assert!(script.starts_with("exec sh -c '"));
+    assert!(script.contains("sed -n "));
     assert!(script.contains("__NC_NPU_INFO__"));
     assert!(script.contains("npu-smi info -m"));
 
@@ -806,6 +806,19 @@ async fn tmux_env_parsers_socket_fallback_and_mutating_exec_once() {
     let wrapped = wrap_login_shell("echo one\necho two");
     assert!(!wrapped.contains("\\n"));
     assert!(wrapped.contains("; echo two"));
+
+    // A session name chosen by somebody else is text, whatever shell reads it.
+    #[cfg(unix)]
+    {
+        let name = "x$(echo ran)`echo ran`'\"$HOME";
+        for command in [
+            wrap_sh_exec(&format!("printf %s {}", sh_quote(name))),
+            wrap_login_shell(&format!("printf %s {}", sh_quote(name))),
+        ] {
+            let out = std::process::Command::new("sh").arg("-c").arg(&command).output().unwrap();
+            assert_eq!(String::from_utf8_lossy(&out.stdout), name, "{command}");
+        }
+    }
 
     let parsed = parse_detect_script_output(
         "__TMUX_VERSION__=tmux 3.0a\n__TMUX_BIN__=/usr/bin/tmux\n__SOCKET__=/tmp/tmux-0/default\n",
@@ -1006,7 +1019,8 @@ async fn live_transport_receives_stdin_for_docker_and_systemd_sudo_fallback() {
             self.calls
                 .lock()
                 .push((command.to_string(), options.stdin.clone()));
-            if command.contains("sudo -S -p ''") {
+            // Quoting for the outer shell may change the empty prompt argument.
+            if command.contains("sudo -S -p ") {
                 assert_eq!(options.stdin.as_deref(), Some(b"s3cr3t!\n".as_slice()));
                 if command.contains("docker ps") {
                     return Ok(ExecOutput {
@@ -1072,6 +1086,6 @@ async fn live_transport_receives_stdin_for_docker_and_systemd_sudo_fallback() {
         cmd.contains("sudo -S -p ''") && cmd.contains("docker") && stdin.as_deref() == Some(b"s3cr3t!\n".as_slice())
     }));
     assert!(recorded.iter().any(|(cmd, stdin)| {
-        cmd.contains("sudo -S -p '' systemctl restart") && stdin.as_deref() == Some(b"s3cr3t!\n".as_slice())
+        cmd.contains("sudo -S -p ") && cmd.contains(" systemctl restart ") && stdin.as_deref() == Some(b"s3cr3t!\n".as_slice())
     }));
 }

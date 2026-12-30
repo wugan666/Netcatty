@@ -94,6 +94,10 @@ fn snippet_commands_use_vault_approvals_and_release_pending_requests() {
             })
         });
         assert!(ui.debug_bounds("plugin-approve").is_some());
+        assert_eq!(
+            ui.debug_bounds("plugin-snippet-preview").is_some(),
+            method == "snippets.save"
+        );
     };
     let invoke =
         |ui: &mut VisualTestContext, key: &str, method: &str, answer: Option<&'static str>| {

@@ -101,6 +101,36 @@ fn ssh_algorithms_cert_only_and_unsupported_lists_never_admit_defaults() {
 }
 
 #[test]
+fn known_host_key_types_are_negotiated_first() {
+    let order = |known: &[&str]| {
+        let mut prefs = build_preferred_algorithms(false, false, None);
+        let known: Vec<String> = known.iter().map(|s| s.to_string()).collect();
+        prefer_known_host_keys(&mut prefs, &known);
+        prefs.key.iter().map(|k| k.as_str().to_owned()).collect::<Vec<_>>()
+    };
+    let default = order(&[]);
+    assert_eq!(order(&["unknown"]), default);
+    let rsa = order(&["ssh-rsa"]);
+    assert!(rsa[0].starts_with("rsa-sha2-"), "{rsa:?}");
+    assert_eq!(rsa.len(), default.len());
+    let ecdsa = order(&["ecdsa-sha2-nistp384-cert-v01@openssh.com"]);
+    assert_eq!(ecdsa[0], "ecdsa-sha2-nistp384");
+    assert_eq!(ecdsa[1], default[0]);
+}
+
+#[test]
+fn system_file_lists_only_usable_keys_of_the_host() {
+    let blob = "AAAAC3NzaC1lZDI1NTE5AAAAIIuNe9mm9BIWqHgLyPjdRHCuJzwNWRdJ0vjpHMZxSTpM";
+    let content = format!(
+        "srv.example ssh-ed25519 {blob}\n@revoked srv.example ssh-ed25519 {blob}\n\
+         @cert-authority srv.example ssh-ed25519 {blob}\n[srv.example]:2200 ssh-ed25519 {blob}\nother ssh-ed25519 {blob}\n"
+    );
+    let keys = system_known_hosts::known_keys_in_content(&content, "srv.example", 22);
+    assert_eq!(keys.len(), 1);
+    assert_eq!(keys[0].0, "ssh-ed25519");
+}
+
+#[test]
 fn auto_auth_tries_the_saved_password_before_discovered_default_keys() {
     let mut cfg = SshConnectConfig {
         hostname: "example.com".into(),
@@ -1336,7 +1366,7 @@ async fn ssh07_check_server_key_3_rule_classification_and_cert_rekey_pinning() {
         HostKeyClassification::Changed { .. }
     ));
 
-    // Rule 3: Different key_type with different fingerprint -> Unknown (not Changed)!
+    // Rule 3: a key type never saved for a known host is a replaced key too.
     let rsa_rec = KnownHostRecord {
         hostname: "example.com".into(),
         port: 22,
@@ -1344,10 +1374,18 @@ async fn ssh07_check_server_key_3_rule_classification_and_cert_rekey_pinning() {
         fingerprint_sha256: other_fp,
         public_key_openssh: other_pub.to_openssh().unwrap(),
     };
-    assert_eq!(
-        classify_host_key(&[rsa_rec], "ssh-ed25519", &host_fp),
-        HostKeyClassification::Unknown
-    );
+    assert!(matches!(
+        classify_host_key(&[rsa_rec.clone()], "ssh-ed25519", &host_fp),
+        HostKeyClassification::Changed { .. }
+    ));
+    // The record of the presented type is the one to compare with.
+    let HostKeyClassification::Changed { record, .. } =
+        classify_host_key(&[rsa_rec, ed_rec], "ssh-ed25519", &host_fp)
+    else {
+        panic!("expected a changed key")
+    };
+    assert_eq!(record.key_type, "ssh-ed25519");
+    assert_eq!(classify_host_key(&[], "ssh-ed25519", &host_fp), HostKeyClassification::Unknown);
 
     // Certificate rekey pinning: build two distinct OpenSSH host certs for the SAME inner pubkey.
     let ca_key: PrivateKey = Ed25519Keypair::from_seed(&[33u8; 32]).into();

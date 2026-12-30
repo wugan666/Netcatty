@@ -31,6 +31,7 @@ pub const ARGON2ID_DEFAULT_ITERATIONS: u32 = 2;
 pub const ARGON2ID_DEFAULT_MEMORY_KIB: u32 = 19_456;
 pub const ARGON2ID_DEFAULT_PARALLELISM: u32 = 1;
 const ARGON2ID_MAX_ITERATIONS: u32 = 32;
+const PBKDF2_MAX_ITERATIONS: u32 = 10_000_000;
 const ARGON2ID_MAX_MEMORY_KIB: u32 = 262_144;
 const ARGON2ID_MAX_PARALLELISM: u32 = 16;
 
@@ -549,6 +550,12 @@ impl CryptoService for WebCryptoCompatibleCrypto {
             return Err(DomainError::Crypto(
                 "PBKDF2 iterations must be greater than zero".into(),
             ));
+        }
+        // The count of a cloud file is not authenticated. A huge one would hang the app.
+        if iterations > PBKDF2_MAX_ITERATIONS {
+            return Err(DomainError::Crypto(format!(
+                "PBKDF2 iterations out of bounds: {iterations}"
+            )));
         }
         let mut raw = Zeroizing::new([0u8; 32]);
         pbkdf2::<Hmac<Sha256>>(password.as_bytes(), salt, iterations, &mut *raw)

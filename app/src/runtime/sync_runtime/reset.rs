@@ -49,6 +49,7 @@ impl SyncRuntime {
         let base_snapshots = std::mem::take(&mut self.encrypted_base_snapshots);
         let replica = self.encrypted_replica_store.take();
         let anchors = std::mem::take(&mut self.remote_anchors);
+        let accepted = std::mem::take(&mut self.accepted_copies);
         self.awaiting_download = Some(mode);
         self.state.local_version = 0;
         self.state.local_updated_at_ms = None;
@@ -77,6 +78,7 @@ impl SyncRuntime {
             self.encrypted_base_snapshots = base_snapshots;
             self.encrypted_replica_store = replica;
             self.remote_anchors = anchors;
+            self.accepted_copies = accepted;
             self.awaiting_download = prior;
             if history_changed {
                 if let Some(bytes) = history {

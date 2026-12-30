@@ -96,7 +96,10 @@ pub fn next_revision_if_changed(
     if previous_hash == Some(new_hash.as_str()) {
         return Ok(None);
     }
-    Ok(Some((current_version + 1, new_hash)))
+    let next = current_version
+        .checked_add(1)
+        .ok_or_else(|| DomainError::Validation("The sync version cannot increase any further".into()))?;
+    Ok(Some((next, new_hash)))
 }
 
 // ============================================================================

@@ -771,7 +771,8 @@ fn rdp_import_rejects_plus_prefixed_and_unsafe_integer_fields() {
         ("0x20000000000000", None),
         ("-9007199254740991", Some(false)),
         ("-9007199254740992", None),
-        ("-0", Some(true)),
+        // A file never turns the certificate check off.
+        ("-0", None),
     ] {
         let result = RdpFileImporter.import_str(&format!(
             "full address:s:host\nauthentication level:i:{value}"

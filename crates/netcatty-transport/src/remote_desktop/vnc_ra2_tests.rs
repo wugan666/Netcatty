@@ -230,6 +230,45 @@ async fn run_mock_ra2_server(
     let _ = tokio::time::timeout(Duration::from_millis(80), post_stream.read(&mut drain)).await;
 }
 
+async fn connect_and_answer(cfg: VncConfig, accept: bool) -> Result<VncSession, TransportError> {
+    let (tx, rx) = async_channel::unbounded();
+    tokio::spawn(async move {
+        while let Ok(event) = rx.recv().await {
+            if let RemoteDesktopEvent::CertificatePrompt { subject, fingerprint_sha256, respond } = event {
+                assert!(subject.starts_with("RA2"), "{subject}");
+                assert_eq!(fingerprint_sha256.len(), "SHA256:".len() + 64);
+                let _ = respond.send(accept).await;
+            }
+        }
+    });
+    VncSession::connect_over(cfg, Some(tx), DesktopRoute::Direct).await
+}
+
+#[tokio::test]
+async fn vnc_ra2_keeps_the_login_until_the_server_key_is_approved() {
+    for unattended in [false, true] {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        // The mock panics when the connection ends before the login arrives.
+        let server = tokio::spawn(run_mock_ra2_server(listener, SEC_RA2, 1, "alice", "secret", false));
+        let cfg = VncConfig {
+            hostname: "127.0.0.1".into(),
+            port,
+            username: Some("alice".into()),
+            password: Some("secret".into()),
+            connect_timeout_secs: 5,
+            ..Default::default()
+        };
+        let result = if unattended {
+            VncSession::connect_over(cfg, None, DesktopRoute::Direct).await
+        } else {
+            connect_and_answer(cfg, false).await
+        };
+        assert!(matches!(result, Err(TransportError::HostKeyRejected(_))));
+        assert!(server.await.unwrap_err().is_panic());
+    }
+}
+
 #[tokio::test]
 async fn vnc_ra2_128_full_encrypted_session_loopback() {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -251,7 +290,7 @@ async fn vnc_ra2_128_full_encrypted_session_loopback() {
         connect_timeout_secs: 5,
         ..Default::default()
     };
-    let session = VncSession::connect_over(cfg, None, DesktopRoute::Direct)
+    let session = connect_and_answer(cfg, true)
         .await
         .unwrap();
     assert_eq!(session.security_label(), Some("RA2"));
@@ -281,7 +320,7 @@ async fn vnc_ra2_256_password_only_encrypted_session_loopback() {
         connect_timeout_secs: 5,
         ..Default::default()
     };
-    let session = VncSession::connect_over(cfg, None, DesktopRoute::Direct)
+    let session = connect_and_answer(cfg, true)
         .await
         .unwrap();
     assert_eq!(session.security_label(), Some("RA2-256"));
@@ -311,7 +350,7 @@ async fn vnc_ra2ne_and_ra2ne_256_drop_cipher_after_credentials() {
             connect_timeout_secs: 5,
             ..Default::default()
         };
-        let session = VncSession::connect_over(cfg, None, DesktopRoute::Direct)
+        let session = connect_and_answer(cfg, true)
             .await
             .unwrap();
         assert_eq!(session.security_label(), Some(expected_label));
@@ -342,7 +381,7 @@ async fn vnc_ra2_rejects_mismatched_server_key_hash() {
         connect_timeout_secs: 5,
         ..Default::default()
     };
-    let err = VncSession::connect_over(cfg, None, DesktopRoute::Direct)
+    let err = connect_and_answer(cfg, true)
         .await
         .err()
         .expect("corrupted server hash must fail handshake");

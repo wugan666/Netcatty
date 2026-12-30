@@ -777,12 +777,12 @@ mod wave2_ui_tests {
             out
         };
 
-        let arm_sudo = |ui: &mut VisualTestContext, view: &Entity<TerminalView>, cmd: &[u8]| {
+        let arm_sudo_on = |ui: &mut VisualTestContext, view: &Entity<TerminalView>, prompt: &[u8], cmd: &[u8]| {
             ui.update(|w, cx| {
                 w.activate_window();
                 let fh = view.read(cx).focus_handle(cx);
                 w.focus(&fh, cx);
-                session.read(cx).engine.feed_bytes(b"demo@lab:~$ ");
+                session.read(cx).engine.feed_bytes(prompt);
                 w.render_frame(cx);
                 view.update(cx, |v, cx| v.observe_manual_password_text(cmd, cx));
                 session.read(cx).engine.feed_bytes(cmd);
@@ -793,6 +793,10 @@ mod wave2_ui_tests {
                     .feed_bytes(b"\r\n[sudo] password for demo: ");
                 w.render_frame(cx);
             });
+        };
+
+        let arm_sudo = |ui: &mut VisualTestContext, view: &Entity<TerminalView>, cmd: &[u8]| {
+            arm_sudo_on(ui, view, b"demo@lab:~$ ", cmd)
         };
 
         // 1. Synthetic sudo prompt arms without auto-filling before confirmation.
@@ -873,6 +877,16 @@ mod wave2_ui_tests {
         );
         assert!(drain_normal().is_empty());
 
+        ui.update(|w, cx| {
+            session.read(cx).engine.feed_bytes(b"\r\n");
+            w.render_frame(cx);
+        });
+        // The new view still knows which host the saved password belongs to.
+        arm_sudo_on(&mut ui, &woken_view, b"demo@elsewhere:~$ ", b"sudo id");
+        assert!(
+            ui.debug_bounds("terminal-password-assist").is_none(),
+            "another machine must not be offered the password of this host"
+        );
         ui.update(|w, cx| {
             session.read(cx).engine.feed_bytes(b"\r\n");
             w.render_frame(cx);

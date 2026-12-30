@@ -60,7 +60,10 @@ impl Wsl {
         if let Some(unc) = path.strip_prefix(r"\\") {
             let (server, tail) = unc.split_once('\\')?;
             let share = tail.split('\\').next()?;
-            return (share_name(server) && share_name(share)).then_some(path);
+            return (share_name(server)
+                && share_name(share)
+                && !netcatty_terminal::compose_context::names_network_share(cwd))
+            .then_some(path);
         }
         if matches!(path.as_bytes(), [letter, b':', b'\\', ..] if letter.is_ascii_alphabetic()) {
             return Some(path);
@@ -214,6 +217,8 @@ mod tests {
             "/home",
             r"\\server",
             r"\\.\pipe",
+            r"\\server\share\dir",
+            "//server/share",
         ] {
             assert_eq!(unknown.map(cwd), None);
         }

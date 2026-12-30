@@ -53,6 +53,7 @@ async fn save_copy(
 
 #[tokio::test]
 async fn graph_explicit_copy_preserves_original_and_sync_base() {
+    netcatty_transport::init_tls_crypto_provider();
     let root = tempfile::tempdir().unwrap();
     let mut runtime = SyncRuntime::new(root.path().join("checkpoints"));
     let key = runtime.unlock_master_key("fixture").unwrap();

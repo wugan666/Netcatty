@@ -257,14 +257,24 @@ impl VncSession {
                     selected_sec,
                     &config,
                     negotiated_minor,
+                    &progress,
                     timeout,
+                    matches!(route, DesktopRoute::Ssh(_)),
                 )
                 .await?;
                 stream = upgraded;
                 label
             }
             vnc_security::SEC_APPLE_ARD => {
-                vnc_security::authenticate_ard(&mut stream, &config, negotiated_minor, timeout).await?
+                vnc_security::authenticate_ard(
+                    &mut stream,
+                    &config,
+                    negotiated_minor,
+                    &progress,
+                    timeout,
+                    matches!(route, DesktopRoute::Ssh(_)),
+                )
+                .await?
             }
             other => {
                 return Err(TransportError::Unsupported(format!(

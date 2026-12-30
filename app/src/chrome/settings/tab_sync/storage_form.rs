@@ -407,5 +407,21 @@ mod tests {
         assert!(build_sync_provider_config("s3", &creds).is_err());
         creds.s3_region = "region".into();
         assert!(build_sync_provider_config("s3", &creds).is_ok());
+        creds.webdav_allow_insecure = false;
+        for (endpoint, allowed) in [
+            ("http://example.invalid", false),
+            ("HTTP://192.0.2.4:9000", false),
+            ("http://127.0.0.1:9000", true),
+            ("http://[::1]:9000", true),
+        ] {
+            creds.s3_endpoint = endpoint.into();
+            creds.webdav_url = endpoint.into();
+            for id in ["s3", "webdav"] {
+                assert_eq!(build_sync_provider_config(id, &creds).is_ok(), allowed, "{id} {endpoint}");
+            }
+        }
+        creds.s3_endpoint = "http://example.invalid".into();
+        creds.s3_allow_insecure = true;
+        assert!(build_sync_provider_config("s3", &creds).is_ok());
     }
 }

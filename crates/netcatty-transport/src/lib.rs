@@ -16,6 +16,7 @@ pub mod host_browser;
 pub mod http_proxy;
 #[cfg(unix)]
 mod local_account;
+pub mod local_peer;
 pub mod local_pty;
 pub mod monitor;
 pub mod plugin_host;

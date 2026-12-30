@@ -2734,3 +2734,83 @@ async fn webdav_digest_encrypted_two_profiles() {
     assert_eq!(restored.merged_payload.hosts[0].id, "private-host-marker");
     peer.delete(&name).await.unwrap();
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn manual_sync_does_not_merge_a_copy_older_than_the_last_one() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut rt = SyncRuntime::new(dir.path().into());
+    let key = rt.unlock_master_key("webdav fixture").unwrap();
+    let encrypt = |rt: &SyncRuntime, id: &str, version| {
+        let mut cloud = SyncPayload::default();
+        cloud.hosts.push(host(id));
+        rt.crypto
+            .encrypt_payload_with_password(
+                &cloud,
+                "webdav fixture",
+                EncryptMeta {
+                    version,
+                    updated_at: 1_700_000_000_000,
+                    device_id: "remote".into(),
+                    device_name: None,
+                    app_version: "fixture".into(),
+                    sync_schema_version: None,
+                },
+            )
+            .unwrap()
+    };
+    let first = encrypt(&rt, "first", 7);
+    let second = encrypt(&rt, "second", 8);
+    let mut vault = VaultRuntime::open_in_dir(dir.path().join("vault"), true).unwrap();
+    let mut local = SyncPayload::default();
+    local.hosts.push(host("local"));
+    let mut last = None;
+    for file in [&first, &second] {
+        rt.state.strategy = CloudSyncStrategy::PreferCloud;
+        let (provider, server) = read_only_webdav(file, 1).await;
+        let result = rt
+            .manual_provider(provider, &local, "webdav fixture", &key, last)
+            .await
+            .unwrap();
+        local = result.payload.clone().unwrap();
+        result
+            .apply(&mut rt, &key, &SyncProviderCredentials::default(), |payload| {
+                vault.replace_payload(payload)
+            })
+            .unwrap();
+        last = Some(file.meta.version);
+        server.await.unwrap();
+    }
+    drop(rt);
+    // The memory of earlier copies survives a restart.
+    let mut rt = SyncRuntime::new(dir.path().into());
+    let key = rt.unlock_master_key("webdav fixture").unwrap();
+    let mut relabelled = first.clone();
+    relabelled.meta.version = 9;
+    let unseen = encrypt(&rt, "unseen", 6);
+    for (file, strategy) in [
+        (&first, CloudSyncStrategy::PreferCloud),
+        (&relabelled, CloudSyncStrategy::SmartMerge),
+        (&unseen, CloudSyncStrategy::SmartMerge),
+    ] {
+        rt.state.strategy = strategy;
+        let (provider, server) = read_only_webdav(file, 1).await;
+        let error = rt
+            .manual_provider(provider, &local, "webdav fixture", &key, last)
+            .await
+            .err()
+            .unwrap();
+        assert!(error.to_string().contains("older copy"), "{error}");
+        assert!(rt.state.pending_conflict.as_ref().unwrap().change_summary.is_some());
+        server.await.unwrap();
+    }
+    // A new copy from another device is still taken.
+    let third = encrypt(&rt, "third", 9);
+    rt.state.strategy = CloudSyncStrategy::PreferCloud;
+    let (provider, server) = read_only_webdav(&third, 1).await;
+    let result = rt
+        .manual_provider(provider, &local, "webdav fixture", &key, last)
+        .await
+        .unwrap();
+    assert_eq!(result.payload.unwrap().hosts[0].id, "third");
+    server.await.unwrap();
+}

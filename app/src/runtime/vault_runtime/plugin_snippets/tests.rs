@@ -71,6 +71,8 @@ fn patch_and_clear_optional_fields_preserve_nonpublic_values_after_reopen() {
     let saved = run(&mut vault, "snippets.save", patch.clone());
     expected.label = "New".into();
     expected.command = "echo ok".into();
+    // The replaced script ran on connect. The new text does not.
+    expected.trigger = Some(netcatty_domain::models::ScriptTrigger::Manual);
     assert_eq!(saved["snippet"], summary(&expected));
     assert_eq!(
         vault.reopen().unwrap().payload().snippets,

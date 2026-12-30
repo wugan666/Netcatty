@@ -37,6 +37,13 @@ impl NetcattyShell {
             let text = pending.request.args[0].as_str()?;
             pending.preview = Some(ClipboardPreview::new(text.to_owned(), window, cx));
         }
+        if pending.request.ask
+            && pending.request.method == "snippets.save"
+            && pending.preview.is_none()
+        {
+            let text = pending.request.args[0]["command"].as_str()?;
+            pending.preview = Some(ClipboardPreview::new(text.to_owned(), window, cx));
+        }
         // Focus the dialog cleanly once while the window is active; never steal focus
         // when the window is blurred or after the user moves focus inside the dialog.
         if pending.needs_initial_focus && window.is_window_active() {
@@ -295,6 +302,27 @@ impl NetcattyShell {
             label = m.text("terminal.externalEditor.prompt.allowOnce");
             let (title, explanation) = snippets::approval(m.locale(), request.method)?;
             body = body.child(explanation);
+            let saved = a[0]["id"].as_str().and_then(|id| {
+                let rows = &self.vault_runtime.as_ref()?.payload().snippets;
+                rows.iter().find(|row| row.id == id)
+            });
+            for name in snippets::change_names(request, saved.map(|row| row.label.as_str())) {
+                body = body.child(div().font_weight(FontWeight::MEDIUM).child(name));
+            }
+            if let Some(preview) = &prompt.preview {
+                body = body.child(
+                    div()
+                        .debug_selector(|| "plugin-snippet-preview".to_owned())
+                        .child(
+                            NcMultilineTextarea::new(&preview.field, &t)
+                                .readonly(true)
+                                .aria_label(m.text("snippets.field.command"))
+                                .h(156.)
+                                .monospace(true)
+                                .font_size(12.),
+                        ),
+                );
+            }
             danger = request.permission == "snippets.write";
             title
         } else if request.ask {

@@ -599,6 +599,7 @@ pub struct NetcattyShell {
     app_locked: bool,
     startup_landing: startup_landing::StartupLanding,
     pending_deep_links: Vec<netcatty_domain::launch_args::LaunchIntent>,
+    deep_link_confirming: bool,
     app_lock_presented: bool,
     last_auto_prompted_lock_epoch: Option<u64>,
     app_lock_input: Entity<InputState>,

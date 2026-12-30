@@ -400,8 +400,22 @@ impl SshClientConnection {
         total_hops: u32,
         attempt: &mut LoginAttempt,
     ) -> Result<(Self, Option<SshConnectConfig>), TransportError> {
+        let mut preferred = checked_preferred(config)?;
+        if config.host_key_policy != HostKeyPolicy::AcceptAll {
+            let known: Vec<String> = host_key_store
+                .lookup_by_host_port(&config.hostname, config.port)
+                .into_iter()
+                .map(|record| record.key_type)
+                .chain(
+                    system_known_hosts::system_known_keys(&config.hostname, config.port)
+                        .into_iter()
+                        .map(|(key_type, _)| key_type),
+                )
+                .collect();
+            prefer_known_host_keys(&mut preferred, &known);
+        }
         let mut russh_cfg = Config {
-            preferred: checked_preferred(config)?,
+            preferred,
             keepalive_interval: if config.keepalive_interval_secs > 0 {
                 Some(Duration::from_secs(config.keepalive_interval_secs as u64))
             } else {

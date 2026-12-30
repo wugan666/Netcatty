@@ -119,6 +119,12 @@ fn update_row(
             serde_json::from_value(json!({"id":id,"label":"","command":""})).map_err(|_| INVALID)?
         }
     };
+    // A plugin cannot choose when a script runs. New text must not take over the
+    // automatic start the user gave to the old text.
+    if row.command != command && row.trigger.is_some() {
+        row.trigger = Some(netcatty_domain::models::ScriptTrigger::Manual);
+        row.trigger_pattern = None;
+    }
     row.label = label.into();
     row.command = command.into();
     if let Some(package) = params["package"].as_str() {

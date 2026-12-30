@@ -804,6 +804,17 @@ async fn handle_socks5_client(
     browser_loopback: bool,
 ) -> Result<(), TransportError> {
     let _ = stream.set_nodelay(true);
+    if browser_loopback {
+        let allowed = stream
+            .local_addr()
+            .and_then(|listener| Ok((listener, stream.peer_addr()?)))
+            .is_ok_and(|(listener, client)| crate::local_peer::may_use_private_port(listener, client));
+        if !allowed {
+            return Err(TransportError::Protocol(
+                "Another user's program tried to use the browser tunnel".into(),
+            ));
+        }
+    }
 
     let (dest_host, dest_port) = socks5::handshake(&mut stream, &cancel, Duration::from_secs(15)).await?;
     let dest_host = if browser_loopback {

@@ -28,6 +28,13 @@ use netcatty_domain::deep_link::{
 };
 use netcatty_domain::models::Host;
 
+const MAX_WAITING_LINKS: usize = 8;
+
+#[cfg(test)]
+thread_local! {
+    static SKIP_LINK_QUESTION: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
 impl NetcattyShell {
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub(crate) fn enqueue_ssh_link(&mut self, url: String, cx: &mut Context<Self>) {
@@ -53,6 +60,7 @@ impl NetcattyShell {
     ) {
         if self.window_role != ShellWindowRole::Primary
             || self.app_locked
+            || self.deep_link_confirming
             || self.pending_deep_links.is_empty()
         {
             return;
@@ -81,6 +89,13 @@ impl NetcattyShell {
             return;
         }
         for url in urls {
+            // One question at a time. A page can send any number of links.
+            if self.deep_link_confirming {
+                if self.pending_deep_links.len() < MAX_WAITING_LINKS {
+                    self.pending_deep_links.push(url);
+                }
+                continue;
+            }
             self.dispatch_intent(url, window, cx);
         }
     }
@@ -92,7 +107,10 @@ impl NetcattyShell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        // Most tests look at the session itself, not at the question before it.
+        SKIP_LINK_QUESTION.set(true);
         self.dispatch_intent(scheme_link(raw_url.to_owned()), window, cx);
+        SKIP_LINK_QUESTION.set(false);
     }
 
     fn dispatch_intent(
@@ -124,7 +142,7 @@ impl NetcattyShell {
         } else if lower.starts_with("jms://") {
             self.dispatch_jms_deep_link(trimmed, cx);
         } else if lower.starts_with("telnet://") {
-            self.dispatch_telnet_deep_link(trimmed, intent.via_command_line, tab_name, cx);
+            self.dispatch_telnet_deep_link(trimmed, intent.via_command_line, tab_name, window, cx);
         }
     }
 
@@ -133,6 +151,7 @@ impl NetcattyShell {
         raw_url: &str,
         explicit: bool,
         title: Option<&str>,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         // The visible setting controls both protocols. Also respect an older
@@ -182,7 +201,7 @@ impl NetcattyShell {
                 false,
             ),
         };
-        self.launch_deep_link_host(host, persistent, title, cx);
+        self.open_link_host(host, persistent, title, explicit, window, cx);
     }
 
     fn dispatch_ssh_deep_link(
@@ -209,10 +228,10 @@ impl NetcattyShell {
         let plan = self.plan_incoming_ssh(&target, &id, now);
         match plan {
             SshDeepLinkPlan::ConnectSaved(host) => {
-                self.launch_deep_link_host(host, true, title, cx)
+                self.open_link_host(host, true, title, explicit, window, cx)
             }
             SshDeepLinkPlan::ConnectEphemeral(host) => {
-                self.launch_deep_link_host(host, false, title, cx)
+                self.open_link_host(host, false, title, explicit, window, cx)
             }
             SshDeepLinkPlan::OpenDraft(mut host) => {
                 if let Some(title) = title {
@@ -311,6 +330,58 @@ impl NetcattyShell {
             .and_then(|prefs| prefs.get(key))
             .and_then(|value| value.as_bool())
             .unwrap_or(default)
+    }
+
+    /// A command line was typed or configured on this computer. A link can come from
+    /// any web page or message and would log in with the saved credentials, so its
+    /// destination is shown first.
+    fn open_link_host(
+        &mut self,
+        host: Host,
+        saved_vault_host: bool,
+        title: Option<&str>,
+        explicit: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        #[cfg(test)]
+        let explicit = explicit || SKIP_LINK_QUESTION.get();
+        if explicit {
+            self.launch_deep_link_host(host, saved_vault_host, title, cx);
+            return;
+        }
+        self.deep_link_confirming = true;
+        let title = title.map(str::to_owned);
+        let entry = crate::runtime::vault_runtime::domain_host_to_ui(&host);
+        let destination = if saved_vault_host && !entry.label.trim().is_empty() {
+            format!("{} ({})", entry.label, entry.vault_card_subtitle())
+        } else {
+            entry.vault_card_subtitle()
+        };
+        let destination: String = destination.chars().filter(|c| !c.is_control()).take(300).collect();
+        let messages = netcatty_ui::i18n::Messages::current(cx);
+        let answer = window.prompt(
+            gpui_kit::PromptLevel::Warning,
+            messages.text("deepLink.confirm.title"),
+            Some(&messages.format("deepLink.confirm.message", &[("host", &destination)])),
+            &[
+                gpui_kit::PromptButton::cancel(messages.text("common.cancel")),
+                gpui_kit::PromptButton::ok(messages.text("common.connect")),
+            ],
+            cx,
+        );
+        cx.spawn_in(window, async move |shell, cx| {
+            let accepted = matches!(answer.await, Ok(1));
+            let _ = shell.update(cx, |shell, cx| {
+                shell.deep_link_confirming = false;
+                if accepted && !shell.app_locked {
+                    shell.launch_deep_link_host(host, saved_vault_host, title.as_deref(), cx);
+                }
+                // Render again to continue with waiting links.
+                cx.notify();
+            });
+        })
+        .detach();
     }
 
     fn launch_deep_link_host(

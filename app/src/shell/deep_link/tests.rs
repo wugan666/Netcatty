@@ -356,3 +356,54 @@ fn saved_ssh_and_enabled_jms_deep_links_open_sessions() {
     });
     let _ = std::fs::remove_dir_all(root);
 }
+
+#[::core::prelude::v1::test]
+fn links_from_other_programs_connect_only_after_confirmation() {
+    let root = tempfile::tempdir().unwrap();
+    let (app, shell, mut ui) = crate::shell::ui_test_support::offline_window(root.path());
+    let before = ui.update(|window, cx| {
+        shell.update(cx, |shell, cx| {
+            shell
+                .vault_runtime
+                .as_mut()
+                .unwrap()
+                .upsert_host(Host {
+                    id: "saved".into(),
+                    label: "Lab".into(),
+                    hostname: "127.0.0.1".into(),
+                    username: "tester".into(),
+                    port: Some(1),
+                    ..Default::default()
+                })
+                .unwrap();
+            let before = shell.tabs.len();
+            let link = || scheme_link("ssh://tester@127.0.0.1:1".into());
+            shell.drain_deep_links((0..20).map(|_| link()).collect(), window, cx);
+            assert_eq!(shell.tabs.len(), before);
+            assert_eq!(shell.pending_deep_links.len(), MAX_WAITING_LINKS);
+            shell.pending_deep_links.truncate(1);
+            before
+        })
+    });
+    assert!(app.has_pending_prompt());
+    app.simulate_prompt_answer("Cancel");
+    app.run_until_parked();
+    let state = |ui: &mut gpui_kit::VisualTestContext| {
+        ui.update(|_, cx| {
+            let shell = shell.read(cx);
+            (shell.tabs.len(), shell.deep_link_confirming)
+        })
+    };
+    assert_eq!(state(&mut ui).0, before);
+    ui.update(|window, cx| {
+        shell.update(cx, |shell, cx| {
+            let waiting = std::mem::take(&mut shell.pending_deep_links);
+            shell.drain_deep_links(waiting, window, cx);
+        })
+    });
+    assert!(app.has_pending_prompt());
+    app.simulate_prompt_answer("Connect");
+    app.run_until_parked();
+    assert_eq!(state(&mut ui), (before + 1, false));
+    app.quit();
+}

@@ -72,6 +72,36 @@ pub(crate) fn select_vnc_security_type(
     )))
 }
 
+/// Stands in for a fingerprint when the protocol has none to offer. Trusting it once
+/// is remembered like a certificate, and a server that used to show a real one is
+/// reported as changed.
+pub const VNC_NO_SERVER_IDENTITY: &str =
+    "SHA256:0000000000000000000000000000000000000000000000000000000000000000";
+
+/// Ask before the login is sent. The app answers by itself for a trusted fingerprint.
+pub(crate) async fn confirm_server_identity(
+    progress: &Option<async_channel::Sender<RemoteDesktopEvent>>,
+    subject: String,
+    fingerprint_sha256: String,
+) -> Result<(), TransportError> {
+    let Some(prompts) = progress else {
+        return Err(TransportError::HostKeyRejected(format!(
+            "VNC server identity requires approval ({fingerprint_sha256})"
+        )));
+    };
+    let (respond, answer) = async_channel::bounded(1);
+    prompts
+        .send(RemoteDesktopEvent::CertificatePrompt { subject, fingerprint_sha256, respond })
+        .await
+        .map_err(|_| TransportError::Cancelled)?;
+    // Do NOT wrap user approval in io_timeout.
+    if answer.recv().await.unwrap_or(false) {
+        Ok(())
+    } else {
+        Err(TransportError::HostKeyRejected("VNC server identity rejected".into()))
+    }
+}
+
 /// Select the preferred VeNCrypt 0.2 subtype.
 /// Filters out anonymous-DH subtypes `257..=259` (`TLSNone`/`TLSVnc`/`TLSPlain`), which are
 /// unsupported by `rustls` (matching Electron BoringSSL).
@@ -283,26 +313,7 @@ pub(crate) async fn negotiate_vencrypt(
             let (_, fingerprint_sha256) = captured.lock().clone().ok_or_else(|| {
                 TransportError::Protocol("Missing VNC certificate fingerprint".into())
             })?;
-            let Some(prompts) = progress else {
-                return Err(TransportError::HostKeyRejected(format!(
-                    "VNC certificate requires approval ({fingerprint_sha256})"
-                )));
-            };
-            let (reply, answer) = async_channel::bounded(1);
-            prompts
-                .send(RemoteDesktopEvent::CertificatePrompt {
-                    subject,
-                    fingerprint_sha256,
-                    respond: reply,
-                })
-                .await
-                .map_err(|_| TransportError::Cancelled)?;
-            // Do NOT wrap user certificate approval in io_timeout.
-            if !answer.recv().await.unwrap_or(false) {
-                return Err(TransportError::HostKeyRejected(
-                    "VNC server certificate rejected".into(),
-                ));
-            }
+            confirm_server_identity(progress, subject, fingerprint_sha256).await?;
         }
 
         stream = Box::new(tls_stream);
@@ -445,7 +456,9 @@ pub(crate) async fn authenticate_ard(
     stream: &mut Box<dyn DesktopIo>,
     config: &VncConfig,
     negotiated_minor: u32,
+    progress: &Option<async_channel::Sender<RemoteDesktopEvent>>,
     io_timeout: Duration,
+    private_route: bool,
 ) -> Result<&'static str, TransportError> {
     let username = config.username.as_deref().unwrap_or("");
     let password = config.password.as_deref().unwrap_or("");
@@ -475,6 +488,17 @@ pub(crate) async fn authenticate_ard(
     })
     .await
     .map_err(|_| TransportError::Timeout("Apple ARD DH parameters timed out".into()))??;
+
+    // Whoever chose these parameters can read the login, and nothing in the
+    // protocol says who that is. An SSH route already proved the server.
+    if !private_route && !config.accept_invalid_certs {
+        confirm_server_identity(
+            progress,
+            "Apple Remote Desktop".into(),
+            VNC_NO_SERVER_IDENTITY.into(),
+        )
+        .await?;
+    }
 
     let mut client_priv = Zeroizing::new(vec![0u8; key_len]);
     fill_csprng_bytes(&mut client_priv);
@@ -902,7 +926,19 @@ mod tests {
             connect_timeout_secs: 5,
             ..Default::default()
         };
-        let session = VncSession::connect(cfg).await.unwrap();
+        let (tx, rx) = async_channel::unbounded();
+        let approver = tokio::spawn(async move {
+            while let Ok(event) = rx.recv().await {
+                if let RemoteDesktopEvent::CertificatePrompt { fingerprint_sha256, respond, .. } = event {
+                    assert_eq!(fingerprint_sha256, VNC_NO_SERVER_IDENTITY);
+                    respond.send(true).await.unwrap();
+                    return true;
+                }
+            }
+            false
+        });
+        let session = VncSession::connect_with_progress(cfg, Some(tx)).await.unwrap();
+        assert!(approver.await.unwrap(), "the login must wait for approval");
         assert_eq!(session.security_label(), Some("Apple ARD"));
         assert_eq!(session.dimensions(), (640, 480));
         let _ = session.close().await;

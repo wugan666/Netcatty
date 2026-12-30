@@ -409,7 +409,7 @@ impl NetcattyShell {
                         (parsed, group)
                     })
                     .await;
-                if let Some(commands) = netcatty_domain::importers::describe_local_commands(&parsed.hosts) {
+                for commands in netcatty_domain::importers::describe_local_commands(&parsed.hosts) {
                     let answer = shell
                         .update_in(cx, |_, window, cx| {
                             let m = crate::chrome::i18n::Messages::current(cx);

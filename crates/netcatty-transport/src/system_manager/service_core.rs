@@ -371,7 +371,7 @@ impl DefaultSystemManagerService {
             Ok(cmd) => cmd,
             Err(err) => return BridgeExecResult::err(err),
         };
-        let wrapped = format!("exec sh -c {}", serde_json::to_string(&built).unwrap());
+        let wrapped = format!("exec sh -c {}", sh_quote(&built));
         let res = self
             .exec_on_session(session_id, &wrapped, 5000, SessionExecOptions::default())
             .await;

@@ -1,5 +1,12 @@
 use super::*;
 
+fn normalized_is_unverifiable(fingerprint: &str) -> bool {
+    fingerprint
+        == known_certs::normalize_cert_fingerprint(
+            netcatty_transport::remote_desktop::VNC_NO_SERVER_IDENTITY,
+        )
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(super) fn render_cert_dialog<V: 'static>(
     tokens: &NetcattyTokens,
@@ -67,12 +74,17 @@ pub(super) fn render_cert_dialog<V: 'static>(
     let on_once = on_action.clone();
     let on_always = on_action;
 
-    let title = if is_changed {
+    let unverifiable = normalized_is_unverifiable(&display_fp);
+    let title = if unverifiable && !is_changed {
+        rd_messages.text("remoteDesktop.unverified.title")
+    } else if is_changed {
         "Certificate Fingerprint Changed"
     } else {
         "Verify Remote Desktop Certificate"
     };
-    let desc = if is_changed {
+    let desc = if unverifiable {
+        rd_messages.format("remoteDesktop.unverified.description", &[("host", hostname)])
+    } else if is_changed {
         format!(
             "The TLS certificate presented by {hostname}:{port} does not match the previously trusted fingerprint. This could indicate a server renewal or a man-in-the-middle attack."
         )

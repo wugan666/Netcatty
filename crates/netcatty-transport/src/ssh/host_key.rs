@@ -49,7 +49,10 @@ pub trait HostKeyStore: Send + Sync {
 /// 1. Any record for `(host, port)` whose SHA-256 fingerprint matches -> `Trusted`
 ///    (fingerprint is ground truth; legacy/"unknown" key_type metadata is accepted).
 /// 2. A record matching `(host, port, key_type)` with a different fingerprint -> `Changed`.
-/// 3. Otherwise -> `Unknown` (including when the host has records for other algorithms).
+/// 3. Records exist, but only for other key types -> `Changed` as well. The client asks
+///    for the known key types first (`prefer_known_host_keys`), so a genuine server
+///    normally presents a known key and only a replaced one ends here.
+/// 4. No usable record -> `Unknown`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum HostKeyClassification {
     Trusted(KnownHostRecord),
@@ -82,17 +85,14 @@ pub fn classify_host_key(
         return HostKeyClassification::Trusted((*record).clone());
     }
 
-    let normalized_kt = key_type.trim();
-    if !normalized_kt.is_empty() && !normalized_kt.eq_ignore_ascii_case("unknown") {
-        if let Some((record, expected_fp)) = comparable
-            .iter()
-            .find(|(record, _)| record.key_type.trim().eq_ignore_ascii_case(normalized_kt))
-        {
-            return HostKeyClassification::Changed {
-                record: (*record).clone(),
-                expected_fingerprint: format!("SHA256:{expected_fp}"),
-            };
-        }
+    let same_type = comparable
+        .iter()
+        .find(|(record, _)| record.key_type.trim().eq_ignore_ascii_case(key_type.trim()));
+    if let Some((record, expected_fp)) = same_type.or_else(|| comparable.first()) {
+        return HostKeyClassification::Changed {
+            record: (*record).clone(),
+            expected_fingerprint: format!("SHA256:{expected_fp}"),
+        };
     }
 
     HostKeyClassification::Unknown
@@ -267,6 +267,26 @@ pub fn build_preferred_algorithms(
                 .collect(),
         ),
     }
+}
+
+/// Ask for the key types already saved for this host first, as OpenSSH does.
+/// Without this, a server with several host keys could present one that was never
+/// saved, which is indistinguishable from an impostor avoiding the known key.
+pub(super) fn prefer_known_host_keys(prefs: &mut Preferred, known_types: &[String]) {
+    let family = |name: &str| {
+        let name = name.trim().to_ascii_lowercase();
+        let name = name.strip_suffix("-cert-v01@openssh.com").unwrap_or(&name);
+        if name.starts_with("rsa-sha2-") { "ssh-rsa".to_owned() } else { name.to_owned() }
+    };
+    let known: Vec<String> = known_types.iter().map(|name| family(name)).collect();
+    if known.is_empty() {
+        return;
+    }
+    // Stable, so the configured order still decides within each group.
+    prefs
+        .key
+        .to_mut()
+        .sort_by_key(|algorithm| !known.contains(&family(algorithm.as_str())));
 }
 
 /// Check the final lists after backend capability filtering and the ECDSA switch.

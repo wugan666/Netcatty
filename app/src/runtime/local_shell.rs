@@ -197,7 +197,10 @@ pub(crate) fn configure_from_snapshot(
                 .clone()
                 .or_else(|| effective.directory.clone()),
         });
-    if let Some(cwd) = inherited_cwd.filter(|cwd| !cwd.trim().is_empty()) {
+    // Terminal output chose this directory. A share the user configured stays.
+    if let Some(cwd) = inherited_cwd.filter(|cwd| {
+        !cwd.trim().is_empty() && !netcatty_terminal::compose_context::names_network_share(cwd)
+    }) {
         target.directory = Some(cwd.to_owned());
     }
     // Legacy snapshots used the actual executable, default argv and expanded

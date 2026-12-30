@@ -215,6 +215,26 @@ fn normalize_endpoint(value: &str) -> String {
     }
 }
 
+pub(crate) const UNENCRYPTED_ENDPOINT: &str =
+    "This address uses unencrypted http://. Use https://, or allow insecure connections.";
+
+/// Anyone on the way can read the storage password sent over plain HTTP.
+fn check_endpoint(endpoint: &str, allow_insecure: bool) -> Result<(), String> {
+    let Ok(url) = url::Url::parse(endpoint) else {
+        return Ok(()); // Reported by the connection itself.
+    };
+    let local = match url.host() {
+        Some(url::Host::Domain(name)) => name.eq_ignore_ascii_case("localhost"),
+        Some(url::Host::Ipv4(ip)) => ip.is_loopback(),
+        Some(url::Host::Ipv6(ip)) => ip.is_loopback(),
+        None => false,
+    };
+    if url.scheme() == "http" && !local && !allow_insecure {
+        return Err(UNENCRYPTED_ENDPOINT.into());
+    }
+    Ok(())
+}
+
 pub fn build_sync_provider_config(
     provider_id: &str,
     creds: &SyncProviderCredentials,
@@ -252,6 +272,7 @@ pub fn build_sync_provider_config(
             if use_token && token.is_empty() {
                 return Err("WebDAV token is required".into());
             }
+            check_endpoint(&base_url, creds.webdav_allow_insecure)?;
             Ok(SyncProviderConfig::WebDav {
                 base_url,
                 remote_path: if remote_path.is_empty() {
@@ -283,6 +304,7 @@ pub fn build_sync_provider_config(
             if access_key.is_empty() || secret_key.is_empty() {
                 return Err("S3 Access Key ID and Secret Access Key are required".to_string());
             }
+            check_endpoint(&endpoint, creds.s3_allow_insecure)?;
             Ok(SyncProviderConfig::S3 {
                 endpoint,
                 region: region.to_owned(),

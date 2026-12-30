@@ -486,6 +486,21 @@ pub fn check_known_hosts_content(
     }
 }
 
+/// Usable `(key type, fingerprint)` entries of the system files for one host.
+pub fn known_keys_in_content(content: &str, hostname: &str, port: u16) -> Vec<(String, String)> {
+    content
+        .lines()
+        .filter_map(parse_known_hosts_line)
+        .filter(|entry| !entry.cert_authority && !entry.revoked)
+        .filter(|entry| host_field_matches(&entry.host_field, hostname, port))
+        .map(|entry| (entry.key_type, entry.fingerprint))
+        .collect()
+}
+
+pub fn system_known_keys(hostname: &str, port: u16) -> Vec<(String, String)> {
+    known_keys_in_content(&read_system_known_hosts_content(), hostname, port)
+}
+
 pub fn check_system_known_hosts(
     hostname: &str,
     port: u16,

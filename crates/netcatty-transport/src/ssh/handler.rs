@@ -133,7 +133,13 @@ impl Handler for NetcattySshHandler {
                     self.pinned_key.pin_raw(raw_bytes);
                     return Ok(true);
                 }
-                None
+                // Another key for this host in the system file is not first contact.
+                let known = system_known_hosts::system_known_keys(&self.hostname, self.port);
+                known
+                    .iter()
+                    .find(|(kind, _)| kind.eq_ignore_ascii_case(&key_type))
+                    .or_else(|| known.first())
+                    .map(|(_, known_fp)| format!("SHA256:{known_fp}"))
             }
         };
 

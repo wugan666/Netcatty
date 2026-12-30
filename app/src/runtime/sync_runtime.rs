@@ -171,6 +171,8 @@ struct PersistedSyncRuntimeState {
     pending_key_updates: BTreeMap<String,cloud_key_rotation::PendingUpdate>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     remote_anchors: BTreeMap<String, RemoteAnchor>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    accepted_copies: BTreeMap<String, rollback::AcceptedCopies>,
     #[serde(default)]
     tombstones: TombstoneMap,
     #[serde(default)]
@@ -228,6 +230,7 @@ pub struct SyncRuntime {
     checkpoint_generation: Option<uuid::Uuid>,
     pending_key_updates: BTreeMap<String,cloud_key_rotation::PendingUpdate>,
     remote_anchors: BTreeMap<String, RemoteAnchor>,
+    accepted_copies: BTreeMap<String, rollback::AcceptedCopies>,
     history: Vec<HistoryEvent>,
     state: SyncRuntimeState,
     crypto: WebCryptoCompatibleCrypto,
@@ -235,6 +238,7 @@ pub struct SyncRuntime {
 
 
 mod reset;
+mod rollback;
 mod engine_a;
 mod remembered;
 mod engine_b;

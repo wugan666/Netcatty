@@ -64,8 +64,28 @@ impl NetcattyShell {
     }
 }
 
-// The guest supplies neither permission copy nor a command preview. Command
-// text can contain secrets. Keep each permission specific to this operation.
+/// What a plugin wants to write, as (name, replaced or removed name).
+pub(super) fn change_names(request: &PluginRequest, saved: Option<&str>) -> Vec<String> {
+    let plain = |text: &str| -> String {
+        text.chars()
+            .map(|c| if netcatty_domain::file_safety::is_hidden(c) { '\u{fffd}' } else { c })
+            .collect()
+    };
+    let name = request.args[0]["label"].as_str().map(plain);
+    match (request.method, saved.map(plain)) {
+        ("snippets.save", Some(old)) if name.as_deref() != Some(&old) => {
+            vec![format!("{old} → {}", name.unwrap_or_default())]
+        }
+        ("snippets.save", _) => name.into_iter().collect(),
+        ("snippets.delete", old) => {
+            vec![old.unwrap_or_else(|| plain(request.args[0]["id"].as_str().unwrap_or_default()))]
+        }
+        _ => Vec::new(),
+    }
+}
+
+// The guest does not supply permission copy. Keep each permission specific to
+// this operation. A saved command is shown in full by the dialog itself.
 pub(super) fn approval(locale: &str, method: &str) -> Option<(&'static str, &'static str)> {
     let index = match method {
         "snippets.list" => 0,

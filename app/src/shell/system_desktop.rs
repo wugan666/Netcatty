@@ -185,13 +185,17 @@ async fn forward(
     let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0)).await?;
     let port = endpoint.port;
     let host = std::mem::replace(&mut endpoint.host, "127.0.0.1".into());
-    endpoint.port = listener.local_addr()?.port();
+    let local = listener.local_addr()?;
+    endpoint.port = local.port();
     tokio::spawn(async move {
         loop {
             let peer = tokio::select! {_ =stop.cancelled()=>break,peer=listener.accept()=>peer};
             let Ok((mut socket, origin)) = peer else {
                 break;
             };
+            if !netcatty_transport::local_peer::may_use_private_port(local, origin) {
+                continue;
+            }
             let ssh = ssh.clone();
             let host = host.clone();
             let stop = stop.clone();

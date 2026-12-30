@@ -52,7 +52,7 @@ pub fn wrap_login_shell(command: &str) -> String {
         .filter(|s| !s.is_empty())
         .collect::<Vec<_>>()
         .join("; ");
-    format!("bash -lc {}", serde_json::to_string(&joined).unwrap())
+    format!("bash -lc {}", sh_quote(&joined))
 }
 
 pub fn wrap_sh_exec(command: &str) -> String {
@@ -63,7 +63,7 @@ pub fn wrap_sh_exec(command: &str) -> String {
         .filter(|s| !s.is_empty())
         .collect::<Vec<_>>()
         .join("; ");
-    format!("exec sh -c {}", serde_json::to_string(&joined).unwrap())
+    format!("exec sh -c {}", sh_quote(&joined))
 }
 
 pub fn strip_ansi(text: &str) -> String {

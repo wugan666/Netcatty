@@ -73,6 +73,10 @@ pub(crate) fn failure(message: &str, m: Messages) -> String {
     let code = http_code(&text);
     let has = |patterns: &[&str]| patterns.iter().any(|needle| text.contains(needle));
     let key = match code {
+        _ if message.contains(crate::runtime::cloud_connections::UNENCRYPTED_ENDPOINT) => {
+            "cloudSync.task.unencrypted"
+        }
+        _ if has(&["older copy than this device"]) => "cloudSync.task.olderCopy",
         Some(409 | 412) => "cloudSync.task.changed",
         Some(401) => "cloudSync.task.credentials",
         Some(403) => "cloudSync.task.forbidden",

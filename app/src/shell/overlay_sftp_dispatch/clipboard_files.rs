@@ -108,6 +108,7 @@ async fn download(
         pos += bytes.len() as u64;
         progress(pos, size);
     }
+    netcatty_domain::file_safety::mark_from_internet(file.path(), None);
     file.as_file().sync_all().map_err(|_| ())?;
     if !current() {
         return Err(());

@@ -86,7 +86,8 @@ fn filename(name: &[u8]) -> anyhow::Result<String> {
         .file_name()
         .and_then(|name| name.to_str())
         .context("Invalid ZMODEM file name")?;
-    if !matches!(name, "" | "." | "..") && !name.contains('\0') {
+    let representable = !cfg!(windows) || netcatty_domain::file_safety::is_plain_windows_name(name);
+    if !matches!(name, "" | "." | "..") && !name.contains('\0') && representable {
         return Ok(name.to_owned());
     }
     bail!("Invalid ZMODEM file name")

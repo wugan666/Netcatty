@@ -33,7 +33,7 @@ use super::{
     read_rfb_security_result, SEC_RA2, SEC_RA2_256, SEC_RA2_NE, SEC_RA2_NE_256,
 };
 use crate::remote_desktop::DesktopIo;
-use crate::types::{TransportError, VncConfig};
+use crate::types::{RemoteDesktopEvent, TransportError, VncConfig};
 
 const CLIENT_KEY_BITS: u32 = 2048;
 const CLIENT_KEY_BYTES: usize = (CLIENT_KEY_BITS as usize) / 8;
@@ -622,7 +622,9 @@ pub(crate) async fn authenticate_ra2(
     sec_type: u8,
     config: &VncConfig,
     negotiated_minor: u32,
+    progress: &Option<async_channel::Sender<RemoteDesktopEvent>>,
     io_timeout: Duration,
+    private_route: bool,
 ) -> Result<(Box<dyn DesktopIo>, &'static str), TransportError> {
     let wide = matches!(sec_type, SEC_RA2_256 | SEC_RA2_NE_256);
     let random_size: usize = if wide { 32 } else { 16 };
@@ -737,6 +739,19 @@ pub(crate) async fn authenticate_ra2(
         return Err(TransportError::Protocol(
             "RSA-AES: the server hash does not match its key".into(),
         ));
+    }
+
+    // The hash only proves that the server owns the key it sent. Whose key it is,
+    // the user has to confirm once. An SSH route already proved the server.
+    if !private_route && !config.accept_invalid_certs {
+        let digest = Sha256::digest(&server_key_wire);
+        let hex: String = digest.iter().map(|byte| format!("{byte:02x}")).collect();
+        super::confirm_server_identity(
+            progress,
+            format!("{} RSA-{server_bits}", ra2_security_label(sec_type)),
+            format!("SHA256:{hex}"),
+        )
+        .await?;
     }
 
     // 6. Credentials subtype and submission

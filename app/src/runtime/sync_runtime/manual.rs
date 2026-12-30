@@ -225,6 +225,7 @@ impl SyncRuntime {
         let old_hash = self.state.last_content_hash.replace(hash);
         let old_base = self.encrypted_base.replace(encrypted);
         let old_anchor = self.remote_anchors.remove(id);
+        let old_copies = self.accepted_copies.get(id).cloned();
         self.state.local_version = old_version.max(file.meta.version);
         self.record_remote_anchor(id, resource_id, Some(&file));
         // Save the per-provider observation, encrypted base, anchor and version together.
@@ -235,6 +236,10 @@ impl SyncRuntime {
             self.remote_anchors.remove(id);
             if let Some(anchor) = old_anchor {
                 self.remote_anchors.insert(id.into(), anchor);
+            }
+            match old_copies {
+                Some(copies) => { self.accepted_copies.insert(id.into(), copies); }
+                None => { self.accepted_copies.remove(id); }
             }
             return Err(error);
         }
@@ -359,6 +364,15 @@ impl SyncRuntime {
                 self.record_conflict(id, local, remote, &file.meta);
             }
             return Err(DomainError::SyncBlocked("WebDAV upload paused. Review both copies in Sync settings.".into()));
+        } else if action != CloudSyncConflictAction::UploadLocal
+            && last_provider_version.is_some()
+            && file.as_ref().is_some_and(|file| self.is_older_copy(id, file))
+        {
+            // Encryption proves who wrote a file, not that it is the newest one.
+            if let (Some(remote), Some(file)) = (&remote, &file) {
+                self.record_conflict(id, local, remote, &file.meta);
+            }
+            return Err(DomainError::SyncBlocked(rollback::OLDER_COPY.into()));
         } else if let (Some(meta), Some(file), Some(remote)) = (webdav_meta, &file, &remote) {
             if remote_version == last_provider_version
                 && self.check_webdav_revision(

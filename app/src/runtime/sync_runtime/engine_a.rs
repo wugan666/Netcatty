@@ -113,6 +113,7 @@ impl SyncRuntime {
                     checkpoint_generation: persisted.checkpoint_generation,
                     pending_key_updates: persisted.pending_key_updates,
                     remote_anchors: persisted.remote_anchors,
+                    accepted_copies: persisted.accepted_copies,
                     history: history::load(&checkpoints_dir),
                     state: SyncRuntimeState {
                         device_id: persisted.device_id,
@@ -161,6 +162,7 @@ impl SyncRuntime {
             checkpoint_generation: None,
             pending_key_updates: BTreeMap::new(),
             remote_anchors: BTreeMap::new(),
+            accepted_copies: BTreeMap::new(),
             history: Vec::new(),
             state: SyncRuntimeState {
                 device_id: generate_device_id(),
@@ -247,6 +249,7 @@ impl SyncRuntime {
             checkpoint_generation: self.checkpoint_generation,
             pending_key_updates: self.pending_key_updates.clone(),
             remote_anchors: self.remote_anchors.clone(),
+            accepted_copies: self.accepted_copies.clone(),
             tombstones: self.state.tombstones.clone(),
             strategy: self.state.strategy,
             master_key_config: self.state.master_key_config.clone(),
@@ -481,6 +484,9 @@ impl SyncRuntime {
         file: Option<&SyncedFile>,
     ) {
         let signature = create_synced_file_signature(file);
+        if let Some(file) = file {
+            self.accepted_copies.entry(provider_key.to_owned()).or_default().accept(file);
+        }
         self.remote_anchors.insert(
             provider_key.to_string(),
             RemoteAnchor {

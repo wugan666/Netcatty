@@ -12,6 +12,8 @@ permissions:
 
 jobs:
   update:
+    # Runs a script from another repository with a token that can push. Not in forks.
+    if: github.repository == 'binaricat/Netcatty'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout

@@ -82,7 +82,8 @@ impl TerminalSessionEntity {
     }
 
     pub(super) fn apply_cwd_sample(&mut self, cwd: Option<String>, source: Option<local_cwd::CwdSource>) {
-        let cwd = cwd.filter(|p| crate::compose_context::valid_posix_path(p));
+        let cwd = cwd.filter(|p| crate::compose_context::valid_posix_path(p)
+            && !(self.protocol == "local" && crate::compose_context::names_network_share(p)));
         let source = source.filter(|_| cwd.is_some());
         if self.cwd != cwd || self.local_cwd_probe.source != source {
             self.local_cwd_probe.advance();

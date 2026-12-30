@@ -48,6 +48,17 @@ pub fn valid_posix_path(path: &str) -> bool {
     path.starts_with('/') && path.len() <= 8192 && !path.chars().any(char::is_control)
 }
 
+/// Windows opens `//server/share`, with either slash, as a network share, and may
+/// send the user's login proof to that server. A directory reported by terminal
+/// output must not trigger that. WSL's own share stays on this machine.
+pub fn names_network_share(path: &str) -> bool {
+    let path = path.trim().replace('\\', "/");
+    path.strip_prefix("//").is_some_and(|rest| {
+        let server = rest.split('/').next().unwrap_or_default();
+        !["wsl.localhost", "wsl$"].iter().any(|wsl| server.eq_ignore_ascii_case(wsl))
+    })
+}
+
 /// Remote POSIX paths use '/' even when the client runs on Windows.
 pub(crate) fn parent_posix_path(path: &str) -> Option<&str> {
     if !valid_posix_path(path) { return None; }

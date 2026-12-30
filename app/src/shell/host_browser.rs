@@ -395,9 +395,13 @@ impl NetcattyShell {
                                 let parent = path.parent().ok_or_else(|| {
                                     std::io::Error::other("Missing destination folder")
                                 })?;
-                                let mut input = std::fs::File::open(source)?;
+                                let mut input = std::fs::File::open(&source)?;
                                 let mut output = tempfile::NamedTempFile::new_in(parent)?;
                                 std::io::copy(&mut input, &mut output)?;
+                                netcatty_domain::file_safety::mark_from_internet(
+                                    output.path(),
+                                    Some(&source),
+                                );
                                 output.as_file().sync_all()?;
                                 output.persist(path)?;
                                 Ok::<(), std::io::Error>(())

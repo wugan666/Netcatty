@@ -33,6 +33,7 @@ pub mod plugin_sync_sidecar;
 pub mod plugin_connection;
 pub mod plugin_shortcut;
 pub mod deep_link;
+pub mod file_safety;
 pub mod launch_args;
 pub mod protocol;
 pub mod remote_desktop;

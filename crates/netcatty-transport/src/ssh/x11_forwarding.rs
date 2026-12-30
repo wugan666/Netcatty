@@ -171,39 +171,34 @@ pub struct X11AuthRewriteResult {
     pub rewritten: bool,
 }
 
-/// Rewrites the `MIT-MAGIC-COOKIE-1` auth cookie inside an initial X11 client
-/// setup packet (little-endian `'l'` or big-endian `'B'`) (`11b2-226`).
+/// Largest initial setup packet worth waiting for. Names and cookies are tiny.
+const MAX_X11_SETUP_PACKET: usize = 4096;
+
+/// Checks the cookie of an X11 client's setup packet (little-endian `'l'` or
+/// big-endian `'B'`) and swaps in the local one (`11b2-226`). The server was told
+/// only the fake cookie, so a client without it is somebody else on that server.
+/// `Err` closes the channel, as OpenSSH does. Without a local cookie the packet is
+/// checked and forwarded with no authorization, which local X servers without
+/// access control accept.
 pub fn rewrite_x11_auth_setup_packet(
     buffer: &[u8],
-    fake_cookie: Option<&[u8]>,
+    fake_cookie: &[u8],
     real_cookie: Option<&[u8]>,
-) -> X11AuthRewriteResult {
-    let Some(real) = real_cookie.filter(|c| !c.is_empty()) else {
-        return X11AuthRewriteResult {
-            buffer: buffer.to_vec(),
-            complete: buffer.len() >= 12,
-            rewritten: false,
-        };
+) -> Result<X11AuthRewriteResult, &'static str> {
+    let waiting = |buffer: &[u8]| X11AuthRewriteResult {
+        buffer: buffer.to_vec(),
+        complete: false,
+        rewritten: false,
+    };
+    let little_endian = match buffer.first() {
+        None => return Ok(waiting(buffer)),
+        Some(0x6c) => true,  // 'l'
+        Some(0x42) => false, // 'B'
+        Some(_) => return Err("X11 setup packet has an unknown byte order"),
     };
     if buffer.len() < 12 {
-        return X11AuthRewriteResult {
-            buffer: buffer.to_vec(),
-            complete: false,
-            rewritten: false,
-        };
+        return Ok(waiting(buffer));
     }
-
-    let little_endian = match buffer[0] {
-        0x6c => true,  // 'l'
-        0x42 => false, // 'B'
-        _ => {
-            return X11AuthRewriteResult {
-                buffer: buffer.to_vec(),
-                complete: true,
-                rewritten: false,
-            };
-        }
-    };
 
     let read_u16 = |off: usize| -> usize {
         let pair = [buffer[off], buffer[off + 1]];
@@ -219,44 +214,41 @@ pub fn rewrite_x11_auth_setup_packet(
     let protocol_start = 12usize;
     let data_start = protocol_start + pad4(protocol_len);
     let total_len = data_start + pad4(data_len);
-
+    if total_len > MAX_X11_SETUP_PACKET {
+        return Err("X11 setup packet is too large");
+    }
     if buffer.len() < total_len {
-        return X11AuthRewriteResult {
-            buffer: buffer.to_vec(),
-            complete: false,
-            rewritten: false,
-        };
+        return Ok(waiting(buffer));
     }
 
-    let protocol = std::str::from_utf8(&buffer[protocol_start..protocol_start + protocol_len])
-        .unwrap_or("");
-    if protocol != MIT_MAGIC_COOKIE_PROTOCOL || data_len != real.len() {
-        return X11AuthRewriteResult {
-            buffer: buffer.to_vec(),
-            complete: true,
-            rewritten: false,
-        };
+    let protocol = &buffer[protocol_start..protocol_start + protocol_len];
+    let cookie = &buffer[data_start..data_start + data_len];
+    if fake_cookie.is_empty()
+        || protocol != MIT_MAGIC_COOKIE_PROTOCOL.as_bytes()
+        || aws_lc_rs::constant_time::verify_slices_are_equal(cookie, fake_cookie).is_err()
+    {
+        return Err("X11 client did not present the forwarded cookie");
     }
 
-    let data_end = data_start + data_len;
-    let current_cookie = &buffer[data_start..data_end];
-    if let Some(fake) = fake_cookie {
-        if current_cookie.len() == fake.len() && current_cookie != fake {
-            return X11AuthRewriteResult {
-                buffer: buffer.to_vec(),
-                complete: true,
-                rewritten: false,
-            };
-        }
-    }
-
-    let mut next = buffer.to_vec();
-    next[data_start..data_end].copy_from_slice(real);
-    X11AuthRewriteResult {
+    let write_u16 = |value: usize| {
+        let value = value as u16;
+        if little_endian { value.to_le_bytes() } else { value.to_be_bytes() }
+    };
+    let real = real_cookie.unwrap_or_default();
+    let protocol = if real.is_empty() { &[][..] } else { protocol };
+    let mut next = buffer[..12].to_vec();
+    next[6..8].copy_from_slice(&write_u16(protocol.len()));
+    next[8..10].copy_from_slice(&write_u16(real.len()));
+    next.extend_from_slice(protocol);
+    next.resize(12 + pad4(protocol.len()), 0);
+    next.extend_from_slice(real);
+    next.resize(12 + pad4(protocol.len()) + pad4(real.len()), 0);
+    next.extend_from_slice(&buffer[total_len..]);
+    Ok(X11AuthRewriteResult {
         buffer: next,
         complete: true,
         rewritten: true,
-    }
+    })
 }
 
 pub fn get_display_number(display: &str) -> Option<u32> {
@@ -485,50 +477,36 @@ where
 {
     let mut fd_guard = use_fd_guard.then(|| super::x11_fd_guard::create_x11_fd_guard(None));
 
-    // Buffer and rewrite the initial X11 setup packet before starting full-duplex copy.
-    if real_cookie.is_some() && fake_cookie.is_some() {
-        let mut pending = Vec::new();
-        let mut buf = [0u8; 4096];
-        loop {
-            let n = remote
-                .read(&mut buf)
+    // Check and rewrite the initial X11 setup packet before anything reaches the
+    // local X server. Returning drops both streams, which closes the channel.
+    let fake_cookie = fake_cookie.unwrap_or_default();
+    let mut pending = Vec::new();
+    let mut buf = [0u8; 4096];
+    loop {
+        let n = remote
+            .read(&mut buf)
+            .await
+            .map_err(|e| format!("X11 remote read error: {e}"))?;
+        if n == 0 {
+            return Ok(());
+        }
+        pending.extend_from_slice(&buf[..n]);
+        let res = match rewrite_x11_auth_setup_packet(&pending, &fake_cookie, real_cookie.as_deref()) {
+            Ok(res) => res,
+            Err(reason) => {
+                let _ = remote.shutdown().await;
+                return Err(reason.to_owned());
+            }
+        };
+        if res.complete {
+            if let Some((tracker, _)) = fd_guard.as_mut() {
+                tracker.observe(&res.buffer);
+            }
+            local
+                .write_all(&res.buffer)
                 .await
-                .map_err(|e| format!("X11 remote read error: {e}"))?;
-            if n == 0 {
-                if !pending.is_empty() {
-                    if let Some((tracker, _)) = fd_guard.as_mut() {
-                        tracker.observe(&pending);
-                    }
-                    let _ = local.write_all(&pending).await;
-                }
-                return Ok(());
-            }
-            pending.extend_from_slice(&buf[..n]);
-            let res = rewrite_x11_auth_setup_packet(
-                &pending,
-                fake_cookie.as_deref(),
-                real_cookie.as_deref(),
-            );
-            if res.complete {
-                if let Some((tracker, _)) = fd_guard.as_mut() {
-                    tracker.observe(&res.buffer);
-                }
-                local
-                    .write_all(&res.buffer)
-                    .await
-                    .map_err(|e| format!("X11 local write error: {e}"))?;
-                break;
-            }
-            if pending.len() > 64 * 1024 {
-                if let Some((tracker, _)) = fd_guard.as_mut() {
-                    tracker.observe(&pending);
-                }
-                local
-                    .write_all(&pending)
-                    .await
-                    .map_err(|e| format!("X11 local write error: {e}"))?;
-                break;
-            }
+                .map_err(|e| format!("X11 local write error: {e}"))?;
+            break;
         }
     }
 
@@ -663,24 +641,53 @@ mod tests {
             pkt.extend_from_slice(b"EXTRA");
 
             // Partial buffer reports complete=false
-            let partial = rewrite_x11_auth_setup_packet(&pkt[..15], Some(&fake), Some(&real));
+            let partial = rewrite_x11_auth_setup_packet(&pkt[..15], &fake, Some(&real)).unwrap();
             assert!(!partial.complete);
             assert!(!partial.rewritten);
 
             // Full packet rewrites fake -> real and preserves trailing bytes
-            let rewritten = rewrite_x11_auth_setup_packet(&pkt, Some(&fake), Some(&real));
+            let rewritten = rewrite_x11_auth_setup_packet(&pkt, &fake, Some(&real)).unwrap();
             assert!(rewritten.complete);
             assert!(rewritten.rewritten);
             let mut expected = build_x11_setup_packet(le, MIT_MAGIC_COOKIE_PROTOCOL, &real);
             expected.extend_from_slice(b"EXTRA");
             assert_eq!(rewritten.buffer, expected);
 
-            // Wrong fake cookie does NOT rewrite
+            // Without a local cookie the client still has to know the forwarded one.
+            let open = rewrite_x11_auth_setup_packet(&pkt, &fake, None).unwrap();
+            let mut expected = build_x11_setup_packet(le, "", &[]);
+            expected.extend_from_slice(b"EXTRA");
+            assert_eq!(open.buffer, expected);
+
             let wrong = normalize_cookie_str("00000000000000000000000000000000").unwrap();
-            let mismatch = rewrite_x11_auth_setup_packet(&pkt, Some(&wrong), Some(&real));
-            assert!(mismatch.complete);
-            assert!(!mismatch.rewritten);
-            assert_eq!(mismatch.buffer, pkt);
+            for real in [Some(real.as_slice()), None] {
+                assert!(rewrite_x11_auth_setup_packet(&pkt, &wrong, real).is_err());
+                assert!(rewrite_x11_auth_setup_packet(&pkt, &[], real).is_err());
+                for (protocol, cookie) in [("", &[][..]), ("XDM-AUTHORIZATION-1", &fake[..])] {
+                    let other = build_x11_setup_packet(le, protocol, cookie);
+                    assert!(rewrite_x11_auth_setup_packet(&other, &fake, real).is_err());
+                }
+            }
+        }
+        assert!(rewrite_x11_auth_setup_packet(b"GET / HTTP/1.1", &fake, None).is_err());
+        let huge = [b'l', 0, 11, 0, 0, 0, 0xff, 0xff, 0xff, 0xff, 0, 0];
+        assert!(rewrite_x11_auth_setup_packet(&huge, &fake, None).is_err());
+    }
+
+    #[tokio::test]
+    async fn a_client_without_the_cookie_never_reaches_the_local_display() {
+        let fake = normalize_cookie_str("11223344556677889900aabbccddeeff").unwrap();
+        for real in [None, Some(vec![7u8; 16])] {
+            let (mut remote_peer, remote_side) = tokio::io::duplex(1024);
+            let (local_side, mut local_peer) = tokio::io::duplex(1024);
+            let pump = tokio::spawn(pump_x11_streams(
+                remote_side, local_side, Some(fake.clone()), real, false,
+            ));
+            remote_peer.write_all(&build_x11_setup_packet(true, "", &[])).await.unwrap();
+            let mut received = Vec::new();
+            local_peer.read_to_end(&mut received).await.unwrap();
+            assert!(received.is_empty());
+            assert!(pump.await.unwrap().is_err());
         }
     }
 
@@ -844,14 +851,17 @@ mod tests {
         let (opener, accepted, rejected) = TestX11Opener::new(Some(remote_side));
         let session = X11ForwardingSession {
             display: Some(format!("127.0.0.1:{port}")),
-            fake_cookie_hex: String::new(),
+            fake_cookie_hex: "11223344556677889900aabbccddeeff".into(),
             real_cookie: None,
             platform: X11Platform::Windows,
         };
+        let fake = normalize_cookie_str(&session.fake_cookie_hex).unwrap();
 
         let bridge = tokio::spawn(bridge_x11_with_opener(opener, session));
 
-        remote_peer.write_all(b"ping").await.unwrap();
+        let mut setup = build_x11_setup_packet(true, MIT_MAGIC_COOKIE_PROTOCOL, &fake);
+        setup.extend_from_slice(b"ping");
+        remote_peer.write_all(&setup).await.unwrap();
         remote_peer.shutdown().await.unwrap();
 
         let mut reply = Vec::new();
@@ -860,7 +870,9 @@ mod tests {
         bridge.await.unwrap().unwrap();
         let received_by_server = server.await.unwrap();
 
-        assert_eq!(received_by_server, b"ping");
+        let mut expected = build_x11_setup_packet(true, "", &[]);
+        expected.extend_from_slice(b"ping");
+        assert_eq!(received_by_server, expected);
         assert_eq!(reply, b"pong");
         assert!(accepted.load(std::sync::atomic::Ordering::SeqCst));
         assert_eq!(*rejected.lock().unwrap(), None);

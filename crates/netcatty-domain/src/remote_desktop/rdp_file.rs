@@ -343,7 +343,9 @@ pub fn parsed_rdp_file_to_rdp_config(parsed: &ParsedRdpFile) -> RdpConfig {
         audio_enabled: parsed.audio_enabled,
         clipboard_sync: parsed.clipboard_sync,
         security_mode: parsed.security_mode,
-        ignore_cert_errors: parsed.ignore_cert_errors,
+        // A file or link can come from anyone. It must not switch off the
+        // certificate question for this server; the user can in the host settings.
+        ignore_cert_errors: parsed.ignore_cert_errors.filter(|ignore| !ignore),
         load_balance_info: parsed.load_balance_info.clone(),
         alternate_shell: parsed.alternate_shell.clone(),
         shell_working_dir: parsed.shell_working_dir.clone(),

@@ -264,6 +264,48 @@ impl NetcattyShell {
     fn launch_editor_app(&self, req: OpenEditorRequest, app: String, cx: &mut Context<Self>) {
         self.launch_file_application(req,Some(app),cx);
     }
+    /// The server chose the name. Its default action may be to run the file here.
+    pub(super) fn open_with_default_application(&mut self, req: OpenEditorRequest, cx: &mut Context<Self>) {
+        let local = req.fs_key == crate::chrome::sftp::state::LOCAL_FS_KEY;
+        if local || !netcatty_domain::file_safety::runs_when_opened(&req.path) {
+            self.launch_file_application(req, None, cx);
+            return;
+        }
+        let messages = crate::chrome::i18n::Messages::current(cx);
+        let name: String = netcatty_sftp_core::path::path_leaf(&req.path)
+            .unwrap_or_default()
+            .chars()
+            .map(|c| if netcatty_domain::file_safety::is_hidden(c) { '\u{fffd}' } else { c })
+            .take(200)
+            .collect();
+        let detail = messages.format("sftp.openProgram.message", &[("name", &name)]);
+        let Some(window) = cx.active_window() else { return };
+        cx.spawn(async move |shell, cx| {
+            let Ok(answer) = window.update(cx, |_, window, cx| {
+                window.prompt(
+                    gpui_kit::PromptLevel::Warning,
+                    messages.text("sftp.openProgram.title"),
+                    Some(&detail),
+                    &[
+                        gpui_kit::PromptButton::cancel(messages.text("common.cancel")),
+                        gpui_kit::PromptButton::ok(messages.text("action.open")),
+                    ],
+                    cx,
+                )
+            }) else {
+                return;
+            };
+            if matches!(answer.await, Ok(1)) {
+                let _ = shell.update(cx, |shell, cx| {
+                    if !shell.app_locked {
+                        shell.launch_file_application(req, None, cx);
+                    }
+                });
+            }
+        })
+        .detach();
+    }
+
     pub(super) fn launch_file_application(&self, req:OpenEditorRequest, app:Option<String>,cx:&mut Context<Self>) {
         let ctrl = self.sftp_controller.clone();
         let auto_sync = self

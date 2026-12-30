@@ -180,6 +180,11 @@ async fn handshake_mosh_via_interactive_pty(
             | Ok(Some(russh::ChannelMsg::ExtendedData { data, .. })) => {
                 let text = String::from_utf8_lossy(&data).into_owned();
                 collected.push_str(&text);
+                if collected.len() > 1024 * 1024 {
+                    break Err(TransportError::Protocol(
+                        "The server sent too much text before starting Mosh".into(),
+                    ));
+                }
                 let visible = handoff.feed(&text);
                 if !visible.is_empty() {
                     let _ = progress

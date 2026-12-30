@@ -28,9 +28,11 @@ impl TerminalEngine {
                 keyboard: Default::default(),
                 title_signals: Default::default(),
                 osc_scanner: OscPreScanner::default(),
+                osc_limit: Default::default(),
                 interrupt_gate: Default::default(),
                 prompt_security: Default::default(),
                 prompt_hostname: None,
+                login_hostname: None,
                 sensitive_source: crate::prompt_security::SensitiveLatchSource::Heuristic,
                 heuristic_untrusted_only: false,
                 explicit_sensitive_input: false,
@@ -69,6 +71,7 @@ impl TerminalEngine {
         inner.screen_switch.archive_markers = Default::default();
         inner.parser = Processor::new();
         inner.osc_scanner = Default::default();
+        inner.osc_limit = Default::default();
         if let Some(state) = &mut inner.prompt_line_break { *state = Default::default(); }
         inner.title_signals = Default::default();
         inner.interrupt_gate.reset();
@@ -76,6 +79,7 @@ impl TerminalEngine {
         inner.paste_echo = None;
         inner.prompt_security = Default::default();
         inner.prompt_hostname = None;
+        inner.login_hostname = None;
         inner.sensitive_source = crate::prompt_security::SensitiveLatchSource::Heuristic;
         inner.heuristic_untrusted_only = false;
         inner.explicit_sensitive_input = false;
@@ -144,6 +148,10 @@ impl TerminalEngine {
         let mut osc_events = Vec::new();
         {
             let mut inner = self.inner.lock();
+            let limited = inner.osc_limit.filter(bytes);
+            // Write boundaries only matter for ordinary output.
+            let boundaries = if limited.len() == bytes.len() { boundaries } else { &[] };
+            let bytes = &*limited;
             inner.reading_remainder = 0;
             if inner.scroll_on_output {
                 inner.pending_output_scroll = true;
@@ -311,6 +319,22 @@ impl TerminalEngine {
 
     pub fn prompt_hostname(&self) -> Option<String> {
         self.inner.lock().prompt_hostname.clone()
+    }
+
+    pub(crate) fn note_login_hostname(&self) {
+        let mut inner = self.inner.lock();
+        if inner.login_hostname.is_none() {
+            inner.login_hostname = inner.prompt_hostname.clone();
+        }
+    }
+
+    /// `false` once the shell prompt names another machine, as after a further `ssh`.
+    pub(crate) fn prompt_is_on_login_host(&self) -> bool {
+        let inner = self.inner.lock();
+        match (&inner.login_hostname, &inner.prompt_hostname) {
+            (Some(login), Some(now)) => login.eq_ignore_ascii_case(now),
+            _ => true,
+        }
     }
 
     pub fn prompt_security_text(&self) -> String {

@@ -229,7 +229,7 @@ impl NetcattyShell {
                                 );
                                 self.editor_open_request = Some(req);
                             }
-                            OpenDefault => self.launch_file_application(req, None, cx),
+                            OpenDefault => self.open_with_default_application(req, cx),
                             _ if !tab.is_local => {
                                 self.open_remote_editor_for_entry(&req.fs_key, &req.path, is_dir, cx);
                             }

@@ -455,6 +455,8 @@ impl NetcattyShell {
         #[cfg(all(target_os = "linux", not(test)))]
         if !window_focused {
             let xid = self.x11_window_id;
+            // Notification servers read the body as markup. The remote program wrote it.
+            let body = body.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;");
             std::thread::spawn(move || {
                 if let Some(xid) = xid {
                     let _ = crate::main_window::set_x11_urgency_hint(xid, true);

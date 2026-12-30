@@ -458,7 +458,7 @@ pub fn accelerator_collect_script_posix() -> String {
          fi; \
          printf \"%s\\n\" \"__NC_ACCEL_END__\""
     );
-    format!("exec sh -c {}", serde_json::to_string(&inner).unwrap())
+    format!("exec sh -c {}", sh_quote(&inner))
 }
 
 pub fn accelerator_collect_script_windows() -> String {
@@ -508,7 +508,7 @@ pub fn listen_ports_script_posix() -> String {
         "fi; ",
         "printf \"%s\\n\" \"__NC_PORTS_END__\""
     );
-    format!("exec sh -c {}", serde_json::to_string(inner).unwrap())
+    format!("exec sh -c {}", sh_quote(inner))
 }
 
 pub const LISTEN_PORTS_SCRIPT_WINDOWS: &str = concat!(
@@ -542,7 +542,7 @@ pub fn list_services_script_posix() -> String {
         "fi; ",
         "printf \"%s\\n\" \"__NC_SERVICES_END__\""
     );
-    format!("exec sh -c {}", serde_json::to_string(inner).unwrap())
+    format!("exec sh -c {}", sh_quote(inner))
 }
 
 pub const TMUX_DETECT_SCRIPT: &str = concat!(

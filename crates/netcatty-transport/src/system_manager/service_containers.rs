@@ -603,7 +603,7 @@ impl DefaultSystemManagerService {
             ""
         };
         let base_cmd = format!("systemctl {user_flag}{verb} {}", sh_quote(&unit));
-        let wrapped = format!("exec sh -c {}", serde_json::to_string(&base_cmd).unwrap());
+        let wrapped = format!("exec sh -c {}", sh_quote(&base_cmd));
         let res = self
             .exec_on_session(session_id, &wrapped, 30_000, SessionExecOptions::default())
             .await;
@@ -625,7 +625,7 @@ impl DefaultSystemManagerService {
 
         let pwless_cmd = format!(
             "exec sh -c {}",
-            serde_json::to_string(&format!("sudo systemctl {verb} {}", sh_quote(&unit))).unwrap()
+            sh_quote(&format!("sudo systemctl {verb} {}", sh_quote(&unit)))
         );
         let pwless = self
             .exec_on_session(
@@ -645,11 +645,10 @@ impl DefaultSystemManagerService {
         if let Some(pw) = sudo_password {
             let with_pw_cmd = format!(
                 "exec sh -c {}",
-                serde_json::to_string(&format!(
+                sh_quote(&format!(
                     "sudo -S -p '' systemctl {verb} {}",
                     sh_quote(&unit)
                 ))
-                .unwrap()
             );
             let with_pw = self
                 .exec_on_session(

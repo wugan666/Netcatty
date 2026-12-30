@@ -208,6 +208,7 @@ impl TerminalView {
             return;
         }
         let s = self.session.read(cx);
+        s.engine.note_login_hostname();
         if self.password_assist.attempt != s.connection_attempt {
             self.password_assist = State { attempt: s.connection_attempt, ..Default::default() };
         }
@@ -257,6 +258,11 @@ impl TerminalView {
             return None;
         }
         let engine = &self.session.read(cx).engine;
+        // The saved password belongs to the host of this tab. After a further login the
+        // shell prompt names another machine, whose operator must not receive it.
+        if !engine.prompt_is_on_login_host() {
+            return None;
+        }
         let (line, x, y, row) = engine.password_assist_line()?;
         // A late echo must still match the original shell row immediately
         // above an explicit sudo challenge, including at confirmation time.
@@ -460,7 +466,15 @@ impl TerminalView {
                     .text_size(px(config.font_size))
                     .text_color(colors.foreground.opacity(0.40))
                     .whitespace_nowrap()
-                    .child(msg.text("terminal.sudoHint.pressEnter"))
+                    .child(match self.password_assist.options.first() {
+                        // Say whose password it is before it is sent.
+                        Some((_, label, user)) => {
+                            let account = [user.trim(), label.trim()].into_iter()
+                                .filter(|part| !part.is_empty()).collect::<Vec<_>>().join(" · ");
+                            format!("{} ({account})", msg.text("terminal.sudoHint.pressEnter"))
+                        }
+                        None => msg.text("terminal.sudoHint.pressEnter").to_owned(),
+                    })
                     .into_any_element(),
             );
         }

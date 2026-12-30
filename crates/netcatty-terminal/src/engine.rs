@@ -41,6 +41,7 @@ mod word_selection;
 mod keyboard_broadcast;
 pub(crate) use keyboard_broadcast::KeyRecipients;
 mod osc99;
+mod osc_limit;
 mod osc133;
 pub use osc99::{
     resolve_osc_notification_presentation, sanitize_osc_notification_text,
@@ -142,12 +143,15 @@ struct EngineInner {
     keyboard: keyboard_negotiation::Negotiation,
     title_signals: crate::session_title::output::Signals,
     osc_scanner: OscPreScanner,
+    osc_limit: osc_limit::OscLimit,
     /// Stale-output drain gate armed on urgent SSH Ctrl+C interrupts (`04d4-053`, `04d4-054`).
     interrupt_gate: crate::interrupt_parsing::InterruptDisplayGate,
     /// Streaming prompt-security fold state tracking CUP/HVP redraws (`#4107`) and bash PS2 heredocs (`#3796`).
     prompt_security: crate::prompt_security::PromptSecurityFoldState,
     /// Last confirmed hostname extracted from a shell prompt (`04d4-076`).
     prompt_hostname: Option<String>,
+    /// The host named by the first prompt the user typed at after connecting.
+    login_hostname: Option<String>,
     /// Source of the active sensitive-input latch (`Heuristic` vs `Explicit`).
     sensitive_source: crate::prompt_security::SensitiveLatchSource,
     /// True when `sensitive_input` was latched solely by the tentative untrusted-colon heuristic

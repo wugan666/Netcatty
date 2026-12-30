@@ -636,6 +636,9 @@ impl<'js> Bridge<'js> {
                 | "context.selected.read"
                 | "credentials.createLease"
                 | "providers.invoke"
+                // The user approves the text of each command.
+                | "snippets.save"
+                | "snippets.delete"
         ) && !matches!(
             permission,
             "clipboard.read"

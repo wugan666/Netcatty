@@ -58,6 +58,7 @@ mod telemetry;
 mod rdp_and_crypto;
 
 pub use vnc_session::*;
+pub use vnc_security::VNC_NO_SERVER_IDENTITY;
 pub use rdp_and_crypto::*;
 #[allow(unused_imports)]
 use self::{rdp_and_crypto::*, vnc_session::*};
