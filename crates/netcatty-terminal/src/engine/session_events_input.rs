@@ -332,11 +332,19 @@ impl TerminalSessionEntity {
         if bytes==b"\r" || bytes==b"\n" || bytes==b"\r\n" {
             let echoed=self.engine.completion_line().map(|(text,_,_)|text);
             let prompt=self.history_prompt.take();
-            if let Some(command)=echoed.as_deref().or_else(||prompt.as_ref().and_then(|prefix|line.strip_prefix(prefix))).map(str::trim).filter(|s|!s.is_empty()){
+            if let Some(command)=echoed.as_deref().or_else(||prompt.as_ref().and_then(|prefix|line.strip_prefix(prefix))).filter(|s|!s.trim().is_empty()){
                 self.publish_history_command(command);
             }
         } else if self.history_prompt.is_none() && self.engine.idle_prompt_visible() {
-            self.history_prompt=Some(line);
+            // Keep the blanks between the prompt and the cursor, so a space typed
+            // before the command can be told from the prompt's own.
+            let blanks={
+                let inner=self.engine.inner.lock();
+                let grid=inner.term.grid();
+                let point=grid.cursor.point;
+                (0..point.column.0).rev().take_while(|c|grid[point.line][Column(*c)].c==' ').count()
+            };
+            self.history_prompt=Some(line+&" ".repeat(blanks));
         }
     }
 
@@ -405,6 +413,9 @@ impl TerminalSessionEntity {
     }
 
     pub(super) fn publish_history_command(&mut self, command:&str) {
+        // Like HISTCONTROL=ignorespace: a leading blank keeps a command out of history.
+        let private=command.starts_with([' ','\t']);
+        let command=command.trim();
         if let Some(provider) = crate::session_title::command_provider(command) {
             let mut engine = self.engine.inner.lock();
             if engine.title_signals.enabled() {
@@ -412,6 +423,7 @@ impl TerminalSessionEntity {
                 self.presentation.provider = Some(provider);
             }
         }
+        if private {return;}
         if let Some(publish)=&self.on_history_command {publish(&self.session_id,&self.label,Some(&self.completion_host_key()),command);}
     }
 

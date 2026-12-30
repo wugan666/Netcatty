@@ -42,6 +42,23 @@ impl ToolOutputProfile {
         }
     }
 
+    /// Forget every saved output of this profile, in memory and on disk.
+    pub fn clear(root: &Path) -> std::io::Result<()> {
+        let store = PROFILES.lock().get(root).and_then(Weak::upgrade);
+        if let Some(store) = store {
+            store.forget_saved();
+        }
+        match std::fs::remove_dir_all(root.join("tool-outputs")) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
+            _ => Ok(()),
+        }
+    }
+
+    /// Delete saved outputs that no chat has used for a day.
+    pub fn delete_expired(root: &Path) {
+        delete_expired_files(&root.join("tool-outputs"), SystemTime::now());
+    }
+
     pub fn close_terminal(root: &Path, terminal: &str) {
         let store = PROFILES.lock().get(root).and_then(Weak::upgrade);
         if let Some(store) = store {

@@ -91,7 +91,9 @@ impl CommandHistory {
             while let Ok((generation, entry)) = rx.recv().await {
                 if this
                     .update(cx, |shell, cx| {
-                        if shell.command_history.generation.load(Ordering::Acquire) != generation {
+                        if shell.command_history.generation.load(Ordering::Acquire) != generation
+                            || !shell.records_commands(cx)
+                        {
                             return;
                         }
                         let os = shell
@@ -157,6 +159,9 @@ impl NetcattyShell {
         let Some(home) = self.command_history.seed_home.clone() else {
             return;
         };
+        if !self.records_commands(cx) {
+            return;
+        }
         let Some(vault) = self.vault_runtime.as_ref() else {
             return;
         };
@@ -194,6 +199,36 @@ impl NetcattyShell {
         })
         .detach();
     }
+    fn records_commands(&mut self, cx: &mut Context<Self>) -> bool {
+        self.sync_settings_from_disk(cx);
+        self.settings_runtime.as_ref()
+            .is_none_or(|s| s.settings().terminal_settings.records_commands())
+    }
+
+    pub(super) fn saves_replay(&mut self, cx: &mut Context<Self>) -> bool {
+        self.sync_settings_from_disk(cx);
+        self.settings_runtime.as_ref()
+            .is_none_or(|s| s.settings().terminal_settings.saves_replay())
+    }
+
+    /// Another window cleared the profile. Drop this window's copies too, or its
+    /// next save would write them back.
+    pub(super) fn drop_usage_traces(&mut self, cx: &mut Context<Self>) {
+        let Some(vault) = self.vault_runtime.as_mut() else { return };
+        if let Err(e) = vault.clear_usage_traces() {
+            toast_error(e.to_string(), None);
+        }
+        // Refresh the lists. The vault already holds the empty history.
+        self.change_global_history(cx, true, |rows, frequencies| {
+            rows.clear();
+            frequencies.clear();
+        });
+        self.command_history.generation.fetch_add(1, Ordering::AcqRel);
+        self.workspace_controller.sessions.clear_compose_histories(cx);
+        self.refresh_connection_history();
+        cx.notify();
+    }
+
     fn change_global_history(
         &mut self,
         cx: &mut Context<Self>,

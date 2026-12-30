@@ -256,6 +256,11 @@ pub struct TerminalSettings {
     /// Windows Terminal key and mouse feel. Unset follows the platform.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub windows_style_copy_paste: Option<bool>,
+    /// Privacy choices for this device. They are not part of the synced preferences.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub save_terminal_replay: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub record_command_history: Option<bool>,
     #[serde(default)]
     pub confirm_before_multiline_paste: bool,
     #[serde(default = "default_multiline_paste_min_lines", deserialize_with = "terminal_input::read_paste_lines")]
@@ -287,6 +292,14 @@ pub struct TerminalSettings {
 }
 
 impl TerminalSettings {
+    pub fn saves_replay(&self) -> bool {
+        self.save_terminal_replay.unwrap_or(true)
+    }
+
+    pub fn records_commands(&self) -> bool {
+        self.record_command_history.unwrap_or(true)
+    }
+
     /// An explicit choice wins; otherwise only Windows starts with it enabled.
     pub fn windows_style_keys(&self) -> bool {
         self.windows_style_copy_paste.unwrap_or(cfg!(windows))
@@ -368,6 +381,8 @@ impl Default for TerminalSettings {
             disable_bracketed_paste: false,
             auto_upload_clipboard_image_on_paste: true,
             windows_style_copy_paste: None,
+            save_terminal_replay: None,
+            record_command_history: None,
             confirm_before_multiline_paste: false,
             multiline_paste_confirm_min_lines: default_multiline_paste_min_lines(),
             clear_wipes_scrollback: true,

@@ -280,7 +280,7 @@ impl TerminalSessionEntity {
                             let mut command = if index == 0 { prefix.clone() } else { String::new() };
                             command.push_str(std::str::from_utf8(&bytes).unwrap_or_default());
                             if !command.trim().is_empty() {
-                                session.publish_history_command(command.trim());
+                                session.publish_history_command(&command);
                             }
                         }
                     }

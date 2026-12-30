@@ -301,6 +301,12 @@ impl NetcattyShell {
             match v.refresh_desktop_media(){Ok(items)=>{for item in items{shell.publish_desktop_log(item);}},Err(e)=>{toast_error(e.to_string(),None);}}
             cx.notify();
         }));
+        use crate::runtime::vault_runtime::UsageTracesCleared;
+        subscriptions.push(cx.observe_global::<UsageTracesCleared>(|shell,cx|{
+            if shell.vault_runtime.as_ref().is_some_and(|v|v.root_dir()==cx.global::<UsageTracesCleared>().0) {
+                shell.drop_usage_traces(cx);
+            }
+        }));
         use crate::chrome::side_panel::state::ChatPermissionChanged;
         subscriptions.push(cx.observe_global::<ChatPermissionChanged>(|shell,cx|{
             let change=cx.global::<ChatPermissionChanged>();
@@ -702,8 +708,11 @@ impl NetcattyShell {
         let rec_in = Arc::clone(&script_recorder);
         let (log_tx, log_rx) = async_channel::unbounded::<crate::runtime::terminal_runtime::ConnectionLogRecord>();
         cx.spawn(async move |this, cx| {
-            while let Ok(record) = log_rx.recv().await {
+            while let Ok(mut record) = log_rx.recv().await {
                 if this.update(cx, |shell, cx| {
+                    if !record.transcript.is_empty() && !shell.saves_replay(cx) {
+                        record.transcript = "".into();
+                    }
                     let host_id = shell.workspace_controller.sessions.get_session(&record.session_id)
                         .and_then(|session| session.read(cx).host_id.clone())
                         .or_else(|| {
@@ -721,6 +730,17 @@ impl NetcattyShell {
                         }
                     }
                 }).is_err() { break; }
+            }
+        }).detach();
+
+        cx.spawn(async move |this, cx| {
+            while let Ok(root) = this.read_with(cx, |shell, _| shell.vault_runtime.as_ref().map(|v| v.root_dir().to_path_buf())) {
+                if let Some(root) = root {
+                    cx.background_executor().spawn(async move {
+                        netcatty_transport::ai::ToolOutputProfile::delete_expired(&root);
+                    }).await;
+                }
+                cx.background_executor().timer(std::time::Duration::from_secs(3600)).await;
             }
         }).detach();
 

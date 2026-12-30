@@ -486,3 +486,21 @@ fn impossible_large_user_input_preview_or_utf16_quota_leaves_other_handles_intac
     assert!(store.get("owner",&old.id).is_some());
     assert_eq!(store.list_pending_handles("owner").len(),1);
 }
+
+#[test]
+fn unused_saved_outputs_leave_the_disk_after_a_day() {
+    let dir = tempfile::tempdir().unwrap();
+    let chat = dir.path().join("chat");
+    std::fs::create_dir_all(&chat).unwrap();
+    std::fs::create_dir_all(dir.path().join("idle")).unwrap();
+    let day = Duration::from_secs(24 * 60 * 60);
+    let now = SystemTime::now();
+    for (name, age) in [("chat/old.txt", day * 2), ("chat/new.txt", day / 2), ("idle/old.json", day * 2)] {
+        std::fs::write(dir.path().join(name), "x").unwrap();
+        let file = std::fs::OpenOptions::new().append(true).open(dir.path().join(name)).unwrap();
+        file.set_modified(now - age).unwrap();
+    }
+    delete_expired_files(dir.path(), now);
+    assert!(!chat.join("old.txt").exists() && chat.join("new.txt").exists());
+    assert!(!dir.path().join("idle").exists(), "an empty chat folder is removed");
+}

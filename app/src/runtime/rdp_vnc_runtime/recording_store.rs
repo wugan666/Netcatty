@@ -107,6 +107,24 @@ pub(crate) fn stats(root: &Path) -> Result<Stats, String> {
 pub(crate) struct RecordingLogsChanged(pub PathBuf);
 impl gpui_kit::Global for RecordingLogsChanged {}
 
+/// Delete screenshots that belong to neither a video nor a starred record.
+pub(crate) fn clear_screenshots(root: &Path, keep: &HashSet<String>) -> Result<(), String> {
+    let entries = list(root).map_err(|e| e.to_string())?;
+    let videos: HashSet<_> = entries.iter().filter(|e| e.video).map(|e| e.id.as_str()).collect();
+    for entry in &entries {
+        if entry.video || keep.contains(&entry.id) || videos.contains(entry.id.as_str())
+            || is_writing(&entry.path.with_extension("webm"))
+        {
+            continue;
+        }
+        match fs::remove_file(&entry.path) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e.to_string()),
+            _ => (),
+        }
+    }
+    Ok(())
+}
+
 /// Capture may have published the file while its vault callback is still pending.
 struct CaptureFile {
     published: bool,

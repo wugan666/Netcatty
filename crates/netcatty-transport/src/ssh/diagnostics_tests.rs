@@ -122,3 +122,18 @@ fn ssh_diagnostics_appends_privately_and_rejects_redirected_files() {
         assert_eq!(size(&file), 13);
     }
 }
+
+#[test]
+fn debug_log_drops_its_older_half_instead_of_growing_forever() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join(FILE_NAME);
+    let line = format!("old {}\n", "x".repeat(1019));
+    std::fs::write(&path, line.repeat((MAX_BYTES / 1024) as usize)).unwrap();
+    append(&path, b"newest\n").unwrap();
+    let text = std::fs::read_to_string(&path).unwrap();
+    assert!(text.len() as u64 <= MAX_BYTES / 2 + 7 && text.len() as u64 > MAX_BYTES / 2 - 2048);
+    assert!(text.starts_with("old ") && text.ends_with("newest\n"));
+    assert!(text.lines().all(|l| l == "newest" || l.len() == 1023), "whole lines only");
+    append(&path, b"next\n").unwrap();
+    assert!(std::fs::read_to_string(&path).unwrap().ends_with("newest\nnext\n"));
+}

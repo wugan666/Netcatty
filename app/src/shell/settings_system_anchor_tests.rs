@@ -70,6 +70,9 @@ fn settings_system_sync_search_visible_targets_offline() {
             "system-remote-desktop-recordings-retention",
         ),
         ("Handle jms:// links", "system-jms-deep-link"),
+        ("Save terminal replays", "system-save-terminal-replay"),
+        ("Record command history", "system-record-command-history"),
+        ("Clear usage traces", "system-clear-usage-traces"),
         ("Enable SSH debug logs", "system-ssh-debug-logs"),
     ] {
         jump(&mut ui, query, target);

@@ -362,6 +362,7 @@ impl SettingsWindowView {
             theme_transition: Default::default(),
             displayed_palette:None,
             recording_storage:Default::default(),
+            usage_traces: Default::default(),
             session_log_clear: Default::default(),
             plugin_removal: None,
             migration: Default::default(),

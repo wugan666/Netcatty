@@ -14,6 +14,8 @@
 pub(crate) mod ai_context;
 mod chat_history_files;
 pub(crate) mod chat_manager;
+#[cfg(all(test, feature = "ui-tests"))]
+mod usage_traces_tests;
 mod command_history;
 mod browser_bookmarks;
 mod host_browser;

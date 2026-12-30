@@ -14,6 +14,8 @@ mod agent_hosts;
 pub(crate) mod desktop_logs;
 mod window_saves;
 mod reset;
+mod usage_traces;
+pub(crate) use usage_traces::UsageTracesCleared;
 #[cfg(any(windows, target_os = "linux"))]
 pub(crate) mod native_import;
 pub(crate) mod chat_sessions;

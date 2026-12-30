@@ -378,6 +378,45 @@ pub(super) const ENTRY_208: SettingsSearchEntry = SettingsSearchEntry {
     platforms: ALL_PLATFORMS,
 };
 
+pub(super) const ENTRY_REPLAY: SettingsSearchEntry = SettingsSearchEntry {
+    id: "system-save-terminal-replay",
+    fallback: None,
+    tab: SettingsTab::System,
+    ai_sub_tab: None,
+    sync_sub_tab: None,
+    label_key: "settings.usageTraces.replay",
+    section_key: "settings.usageTraces.title",
+    description_key: "settings.usageTraces.replayDesc",
+    keywords: &["privacy"],
+    platforms: ALL_PLATFORMS,
+};
+
+pub(super) const ENTRY_COMMANDS: SettingsSearchEntry = SettingsSearchEntry {
+    id: "system-record-command-history",
+    fallback: None,
+    tab: SettingsTab::System,
+    ai_sub_tab: None,
+    sync_sub_tab: None,
+    label_key: "settings.usageTraces.commands",
+    section_key: "settings.usageTraces.title",
+    description_key: "settings.usageTraces.commandsDesc",
+    keywords: &["privacy"],
+    platforms: ALL_PLATFORMS,
+};
+
+pub(super) const ENTRY_CLEAR_TRACES: SettingsSearchEntry = SettingsSearchEntry {
+    id: "system-clear-usage-traces",
+    fallback: None,
+    tab: SettingsTab::System,
+    ai_sub_tab: None,
+    sync_sub_tab: None,
+    label_key: "settings.usageTraces.clear",
+    section_key: "settings.usageTraces.title",
+    description_key: "settings.usageTraces.clearDesc",
+    keywords: &["privacy"],
+    platforms: ALL_PLATFORMS,
+};
+
 pub(super) const ENTRY_209: SettingsSearchEntry = SettingsSearchEntry {
     id: "system-ssh-debug-logs",
     fallback: None,

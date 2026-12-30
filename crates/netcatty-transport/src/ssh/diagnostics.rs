@@ -24,10 +24,41 @@ pub fn size(path: &Path) -> u64 {
         .map_or(0, |m| m.len())
 }
 
+/// Above this size the older half of the log is dropped.
+const MAX_BYTES: u64 = 5 * 1024 * 1024;
+static WRITING: parking_lot::Mutex<()> = parking_lot::Mutex::new(());
+
 fn append(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
-    use std::fs::OpenOptions;
-    let mut options = OpenOptions::new();
-    options.create(true).append(true);
+    let _writing = WRITING.lock();
+    if size(path) + bytes.len() as u64 > MAX_BYTES {
+        drop_older(path, MAX_BYTES / 2)?;
+    }
+    open(path, std::fs::OpenOptions::new().create(true).append(true))?.write_all(bytes)
+}
+
+fn drop_older(path: &Path, keep: u64) -> std::io::Result<()> {
+    use std::io::{Read, Seek, SeekFrom};
+    let mut file = open(path, std::fs::OpenOptions::new().read(true).write(true))?;
+    let len = file.metadata()?.len();
+    file.seek(SeekFrom::Start(len.saturating_sub(keep)))?;
+    let mut tail = Vec::new();
+    file.read_to_end(&mut tail)?;
+    // Start at a whole line.
+    let start = tail.iter().position(|b| *b == b'\n').map_or(tail.len(), |i| i + 1);
+    file.set_len(0)?;
+    file.seek(SeekFrom::Start(0))?;
+    file.write_all(&tail[start..])
+}
+
+pub fn clear() -> std::io::Result<()> {
+    let _writing = WRITING.lock();
+    match std::fs::remove_file(path()) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
+        _ => Ok(()),
+    }
+}
+
+fn open(path: &Path, options: &mut std::fs::OpenOptions) -> std::io::Result<std::fs::File> {
     #[cfg(unix)]
     {
         use std::os::unix::fs::OpenOptionsExt;
@@ -43,7 +74,7 @@ fn append(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     if path.symlink_metadata().is_ok_and(|m| !m.is_file()) {
         return Err(std::io::ErrorKind::InvalidInput.into());
     }
-    let mut file = options.open(path)?;
+    let file = options.open(path)?;
     let metadata = file.metadata()?;
     if !metadata.is_file() {
         return Err(std::io::ErrorKind::InvalidInput.into());
@@ -58,7 +89,7 @@ fn append(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
             file.set_permissions(std::fs::Permissions::from_mode(0o600))?;
         }
     }
-    file.write_all(bytes)
+    Ok(file)
 }
 
 #[derive(Clone)]

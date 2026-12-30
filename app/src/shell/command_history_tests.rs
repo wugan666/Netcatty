@@ -501,6 +501,30 @@ fn native_history_records_persists_reruns_and_excludes_passwords() {
             .command,
         command
     );
+    // A leading space, or the switch in Settings, keeps a command out of the profile.
+    #[cfg(not(windows))]
+    {
+        write(&mut ui, b" printf 'hidden-%s\\n' out");
+        wait(&mut ui, &mut |cx| screen(cx).contains("hidden-%s"));
+        write(&mut ui, b"\r");
+        wait(&mut ui, &mut |cx| screen(cx).contains("hidden-out") && session.read(cx).engine.idle_prompt_visible());
+        assert_eq!(observed.lock().as_slice(), &[command]);
+        let record = |ui: &mut VisualTestContext, on: bool| ui.update(|_, cx| shell.update(cx, |s, _| {
+            s.settings_runtime.as_mut().unwrap()
+                .update_settings(|s| s.terminal_settings.record_command_history = Some(on)).unwrap();
+        }));
+        record(&mut ui, false);
+        write(&mut ui, b"printf 'switch-%s\\n' off");
+        wait(&mut ui, &mut |cx| screen(cx).contains("switch-%s"));
+        write(&mut ui, b"\r");
+        wait(&mut ui, &mut |cx| screen(cx).contains("switch-off") && session.read(cx).engine.idle_prompt_visible());
+        ui.run_until_parked();
+        assert_eq!(observed.lock().len(), 2, "the terminal reported the command");
+        let saved = VaultRuntime::open_in_dir(root.clone(), true).unwrap();
+        assert_eq!(saved.snapshot().shell_history.len(), 1);
+        assert!(saved.snapshot().completion_history.iter().all(|r| r.command == command));
+        record(&mut ui, true);
+    }
     ui_test_support::click(&mut ui, "sp-history-run-0");
     wait(&mut ui, &mut |cx| {
         std::fs::read_to_string(root.join("proof")).is_ok_and(|t| t == "ok\nok\n")

@@ -51,6 +51,7 @@ mod plugin_market_actions;
 pub(crate) mod sync_overview;
 mod tab_system;
 mod desktop_recording_preferences;
+mod usage_traces;
 mod session_log_preferences;
 mod theme_pack_picker;
 
@@ -197,6 +198,7 @@ pub struct SettingsWindowView {
     theme_transition: crate::theme::transition::WindowTheme,
     displayed_palette:Option<NetcattyTokens>,
     recording_storage:desktop_recording_preferences::RecordingStorage,
+    usage_traces: usage_traces::UsageTraces,
     session_log_clear: session_log_preferences::ClearState,
     plugin_removal: Option<plugin_removal::Confirmation>,
     migration: sync_migration::Panel,

@@ -337,6 +337,7 @@ pub(super) fn attach_system_tab_lower_sections(
                 ],
             ),
         ))
+        .child(super::super::usage_traces::render(view, cx))
         .child(super::super::session_log_preferences::render(view, cx))
         .child(super::super::desktop_recording_preferences::render(view,cx))
         // Protocol handlers

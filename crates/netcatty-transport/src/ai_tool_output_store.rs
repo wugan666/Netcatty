@@ -1,7 +1,7 @@
 use crate::ai_context_budget::text::{boundary, text};
 use std::collections::VecDeque;
 use std::hash::{BuildHasher, RandomState};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
@@ -204,6 +204,28 @@ pub(crate) fn remove_chat_disk_dir(root: &std::path::Path, chat: &str) {
     }
 }
 
+/// How long an unused output stays on disk. A long message is saved again from
+/// the chat history when needed, so only old tool results become unavailable.
+const TOOL_OUTPUT_DISK_TTL: Duration = Duration::from_secs(24 * 60 * 60);
+
+fn delete_expired_files(root: &std::path::Path, now: SystemTime) {
+    let Ok(chats) = std::fs::read_dir(root) else {
+        return;
+    };
+    for chat in chats.flatten().filter(|e| e.file_type().is_ok_and(|t| t.is_dir())) {
+        for file in std::fs::read_dir(chat.path()).into_iter().flatten().flatten() {
+            let expired = file.metadata().is_ok_and(|m| {
+                m.is_file() && m.modified().is_ok_and(|t| now.duration_since(t).is_ok_and(|age| age > TOOL_OUTPUT_DISK_TTL))
+            });
+            if expired {
+                let _ = std::fs::remove_file(file.path());
+            }
+        }
+        // Fails while files remain.
+        let _ = std::fs::remove_dir(chat.path());
+    }
+}
+
 pub struct ToolOutputStore {
     inner: Mutex<ToolOutputStoreInner>,
     disk_root: Option<std::path::PathBuf>,
@@ -325,6 +347,10 @@ impl ToolOutputStore {
             return None;
         }
         handle.accessed_at = now;
+        for ext in ["json", "txt"] {
+            let file = std::fs::OpenOptions::new().append(true).open(dir.join(format!("{id_seg}.{ext}")));
+            let _ = file.and_then(|f| f.set_modified(SystemTime::now()));
+        }
         let units: Vec<u16> = txt.encode_utf16().collect();
         Some(StoredOutput {
             handle,
@@ -493,6 +519,10 @@ impl ToolOutputStore {
             .filter(|entry| entry.handle.chat_session_id == chat)
             .map(|entry| entry.handle.clone())
             .collect()
+    }
+
+    fn forget_saved(&self) {
+        self.inner.lock().lru.clear();
     }
 
     pub fn prune_session(&self, chat: &str) {
