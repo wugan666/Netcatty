@@ -217,16 +217,24 @@ fn converts_ppk_v3_rsa_key_to_valid_openssh_pem() {
     let generated_pem = std::fs::read_to_string(&key_path).unwrap();
     let priv_key = russh::keys::decode_secret_key(&generated_pem, None).unwrap();
     let rsa_kp = priv_key.key_data().rsa().unwrap();
+    // PPK files store SSH integers: a leading zero when the first bit is set.
+    let push_mpint = |blob: &mut Vec<u8>, magnitude: &[u8]| {
+        let mut value = magnitude.to_vec();
+        if value.first().is_some_and(|byte| *byte >= 0x80) {
+            value.insert(0, 0);
+        }
+        push_ssh_string(blob, &value);
+    };
     let mut pub_blob = Vec::new();
     push_ssh_string(&mut pub_blob, b"ssh-rsa");
-    push_ssh_string(&mut pub_blob, rsa_kp.public().e().as_bytes());
-    push_ssh_string(&mut pub_blob, rsa_kp.public().n().as_bytes());
+    push_mpint(&mut pub_blob, rsa_kp.public().e().as_bytes());
+    push_mpint(&mut pub_blob, rsa_kp.public().n().as_bytes());
 
     let mut priv_blob = Vec::new();
-    push_ssh_string(&mut priv_blob, rsa_kp.private().d().as_bytes());
-    push_ssh_string(&mut priv_blob, rsa_kp.private().p().as_bytes());
-    push_ssh_string(&mut priv_blob, rsa_kp.private().q().as_bytes());
-    push_ssh_string(&mut priv_blob, rsa_kp.private().iqmp().as_bytes());
+    push_mpint(&mut priv_blob, rsa_kp.private().d().as_bytes());
+    push_mpint(&mut priv_blob, rsa_kp.private().p().as_bytes());
+    push_mpint(&mut priv_blob, rsa_kp.private().q().as_bytes());
+    push_mpint(&mut priv_blob, rsa_kp.private().iqmp().as_bytes());
 
     let ppk = build_ppk_fixture(
         3,

@@ -123,7 +123,7 @@ impl Handshake {
             log.record(
                 "handshake",
                 json!({"hop":hop, "kex":names.kex.as_ref(),
-                "cipher":names.cipher.as_ref(),"serverHostKey":names.key.as_str(),
+                "cipher":names.client_cipher.as_ref(),"serverCipher":names.server_cipher.as_ref(),"serverHostKey":names.key.as_str(),
                 "clientMac":names.client_mac.as_ref(), "serverMac":names.server_mac.as_ref()}),
             );
         }

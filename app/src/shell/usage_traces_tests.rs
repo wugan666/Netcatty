@@ -45,8 +45,8 @@ fn replay_switch_and_clear_button_reach_open_terminals() {
         let log = vault.snapshot().connection_logs.iter().find(|l| l.session_id.as_deref() == Some(id)).cloned();
         log.map(|log| vault.load_connection_log_terminal_data(&log.id).map(|t| t.to_string()))
     };
-    let first = run(&mut ui, "KEPT");
-    assert!(replay(&first).unwrap().unwrap().contains("KEPT"));
+    let unasked = run(&mut ui, "UNASKED");
+    assert_eq!(replay(&unasked), Some(None), "output is not saved until the user asks for it");
 
     let handle = ui.update(|w, cx| shell.update(cx, |s, cx| {
         s.open_settings(w, cx);
@@ -55,6 +55,9 @@ fn replay_switch_and_clear_button_reach_open_terminals() {
     let mut settings = VisualTestContext::from_window(handle, &app);
     settings.update(|w, cx| w.render_frame(cx));
     scroll_click(&mut settings, "settings-tab-system");
+    scroll_click(&mut settings, "sys-save-replay");
+    let first = run(&mut ui, "KEPT");
+    assert!(replay(&first).unwrap().unwrap().contains("KEPT"));
     scroll_click(&mut settings, "sys-save-replay");
     scroll_click(&mut settings, "sys-record-commands");
     let saved = SettingsRuntime::open_in_dir(profile.path().into()).unwrap();

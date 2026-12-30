@@ -101,6 +101,14 @@ pub(super) fn menu(ui: &mut VisualTestContext, selector: &'static str) {
 /// A real PTY can wake the test executor on another thread during window shutdown.
 /// Dispatch those callbacks in arrival order. GPUI 0.3.15's randomized test queue
 /// otherwise takes its RNG and queue locks in opposite orders during a timed shutdown.
+/// Saving terminal output is off until the user asks for it.
+pub(super) fn keep_replays(root: &std::path::Path) {
+    let mut settings = SettingsRuntime::open_in_dir(root.to_owned()).unwrap();
+    settings
+        .update_settings(|s| s.terminal_settings.save_terminal_replay = Some(true))
+        .unwrap();
+}
+
 pub(super) fn window(
     root: &std::path::Path,
 ) -> (TestAppContext, Entity<NetcattyShell>, VisualTestContext) {

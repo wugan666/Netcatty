@@ -214,6 +214,7 @@ mod tests {
     #[::core::prelude::v1::test]
     fn native_local_exit_records_each_attempt_and_click_only_focuses_until_enter() {
         let profile = tempfile::tempdir().unwrap();
+        crate::shell::ui_test_support::keep_replays(profile.path());
         let (app, shell, mut ui) = window(profile.path());
         let (id, terminal) = ui.update(|_, cx| shell.update(cx, |s,cx| {
             s.start_local_tab(Some(netcatty_transport::LocalShellInfo {

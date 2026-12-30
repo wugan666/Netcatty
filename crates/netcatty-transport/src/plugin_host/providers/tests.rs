@@ -248,7 +248,14 @@ async fn repeated_installation_previews_release_on_cancel_and_success() {
                 )
                 .await;
             assert_eq!(result.is_ok(), !cancel, "{result:?}");
-            assert_eq!(Arc::strong_count(&owned), 1);
+            // A cancelled plugin worker lets go on its own thread, shortly after the reply.
+            tokio::time::timeout(Duration::from_secs(2), async {
+                while Arc::strong_count(&owned) != 1 {
+                    tokio::time::sleep(Duration::from_millis(1)).await;
+                }
+            })
+            .await
+            .expect("preview released its callback");
         }
     }
     host.set_enabled(ID, false).await.unwrap();

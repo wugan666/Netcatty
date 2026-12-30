@@ -45,7 +45,7 @@ pub(super) fn render(view: &SettingsWindowView, cx: &mut Context<SettingsWindowV
     let ui = crate::ui_bridge::to_ui_tokens(&tokens);
     let t = netcatty_ui::i18n::Messages::current(cx);
     let prefs = view.settings_runtime.as_ref().map(|r| &r.settings().terminal_settings);
-    let replay = prefs.is_none_or(TerminalSettings::saves_replay);
+    let replay = prefs.is_some_and(TerminalSettings::saves_replay);
     let commands = prefs.is_none_or(TerminalSettings::records_commands);
     let rows = vec![
         setting_row(

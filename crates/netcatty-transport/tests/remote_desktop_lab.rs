@@ -248,6 +248,63 @@ async fn rdp_tls_activation_displays_an_actual_desktop() {
     .await;
 }
 
+/// Needs `freerdp-shadow-cli /sec:nla /sam-file:...` on an X display that is not black.
+#[tokio::test]
+#[ignore = "requires an isolated RDP server that only accepts NLA"]
+async fn rdp_nla_accepts_the_right_password_only() {
+    let port = std::env::var("NETCATTY_RDP_NLA_TEST_PORT")
+        .expect("fixture port")
+        .parse()
+        .unwrap();
+    let password = std::env::var("NETCATTY_RDP_NLA_TEST_PASSWORD").expect("fixture password");
+    for (password, accepted) in [("wrong".to_owned(), false), (password, true)] {
+        let cfg = RdpConfig {
+            hostname: "127.0.0.1".into(),
+            port,
+            username: std::env::var("NETCATTY_RDP_NLA_TEST_USER").expect("fixture user"),
+            password: Some(password),
+            security: RdpSecurityMode::Nla,
+            width: 800,
+            height: 600,
+            ..Default::default()
+        };
+        let (handshake, prompts) = async_channel::bounded(16);
+        let login = tokio::spawn(RdpSession::connect_with_handshake_events(cfg, handshake));
+        let answers = tokio::spawn(async move {
+            while let Ok(prompt) = prompts.recv().await {
+                if let RemoteDesktopEvent::CertificatePrompt { respond, .. } = prompt {
+                    respond.send(true).await.unwrap();
+                }
+            }
+        });
+        let login = timeout(Duration::from_secs(20), login)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(login.is_ok(), accepted, "{:?}", login.as_ref().err());
+        if let Ok(session) = login {
+            let events = session.events();
+            timeout(Duration::from_secs(20), async {
+                loop {
+                    match events.recv().await.unwrap() {
+                        RemoteDesktopEvent::Error(e) => panic!("{e}"),
+                        RemoteDesktopEvent::Frame(f)
+                            if f.pixels.chunks_exact(4).any(|p| p[..3] != [0, 0, 0]) =>
+                        {
+                            break;
+                        }
+                        _ => {}
+                    }
+                }
+            })
+            .await
+            .unwrap();
+            session.close().await.unwrap();
+        }
+        answers.abort();
+    }
+}
+
 #[tokio::test]
 #[ignore = "requires isolated TigerVNC with xterm, xclip and xdotool"]
 async fn vnc_authenticated_desktop_input_clipboard_and_resize() {

@@ -137,7 +137,12 @@ async fn term04_start_mosh_interactive_pty_fallback_handles_bastion_mfa_and_swap
         ) -> Result<(), Self::Error> {
             self.input_buf.push_str(&String::from_utf8_lossy(data));
             if self.stage == 0 && self.input_buf.contains("123456") {
-                self.stage = 1;
+                self.stage = 3;
+                self.input_buf.clear();
+                // Not the login prompt: the saved password must not be sent here.
+                session.data(channel, Bytes::from_static(b"\r\nPassword: "))?;
+            } else if self.stage == 3 && self.input_buf.ends_with('\r') {
+                self.stage = if self.input_buf == "typed-by-user\r" { 1 } else { 4 };
                 self.input_buf.clear();
                 session.data(channel, Bytes::from_static(b"bastion$ "))?;
             } else if self.stage == 1 && self.input_buf.contains("mosh-server") {
@@ -205,9 +210,11 @@ async fn term04_start_mosh_interactive_pty_fallback_handles_bastion_mfa_and_swap
             match ev {
                 TransportEvent::Prompt(crate::AuthPrompt::KeyboardInteractive {
                     respond,
+                    prompts,
                     ..
                 }) => {
-                    let _ = respond.send(Some(vec!["123456".into()])).await;
+                    let answer = if prompts[0].0 == "Password:" { "typed-by-user" } else { "123456" };
+                    let _ = respond.send(Some(vec![answer.into()])).await;
                 }
                 TransportEvent::Output(bytes) => {
                     let s = String::from_utf8_lossy(&bytes);

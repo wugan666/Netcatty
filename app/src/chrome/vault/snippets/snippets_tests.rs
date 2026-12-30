@@ -321,7 +321,7 @@ mod tests {
         assert_eq!(archive.len(), 5);
         let mut names = Vec::new();
         for i in 0..archive.len() {
-            names.push(archive.by_index(i).unwrap().name().to_owned());
+            names.push(archive.by_index(i).unwrap().name().unwrap().into_owned());
         }
         assert!(names.contains(&"02-plain-snippet-array.json".to_string()));
         assert!(names.contains(&"05-host-bindings-ignored.json".to_string()));

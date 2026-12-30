@@ -292,8 +292,9 @@ pub struct TerminalSettings {
 }
 
 impl TerminalSettings {
+    /// Output can contain passwords and is stored unencrypted, so saving it is a choice.
     pub fn saves_replay(&self) -> bool {
-        self.save_terminal_replay.unwrap_or(true)
+        self.save_terminal_replay.unwrap_or(false)
     }
 
     pub fn records_commands(&self) -> bool {

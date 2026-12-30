@@ -208,7 +208,7 @@ impl NetcattyShell {
     pub(super) fn saves_replay(&mut self, cx: &mut Context<Self>) -> bool {
         self.sync_settings_from_disk(cx);
         self.settings_runtime.as_ref()
-            .is_none_or(|s| s.settings().terminal_settings.saves_replay())
+            .is_some_and(|s| s.settings().terminal_settings.saves_replay())
     }
 
     /// Another window cleared the profile. Drop this window's copies too, or its

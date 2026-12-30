@@ -162,7 +162,8 @@ pub fn build_tmux_invocation(binary: &str, socket_path: Option<&str>, args: &str
         .filter(|s| !s.is_empty())
         .map(|s| format!("-S {} ", sh_quote(s)))
         .unwrap_or_default();
-    format!("{bin} {sock_flag}{args}")
+    // Without -u, newer tmux prints "_" for the tabs between fields when the login has no UTF-8 locale.
+    format!("{bin} -u {sock_flag}{args}")
         .split_whitespace()
         .collect::<Vec<_>>()
         .join(" ")

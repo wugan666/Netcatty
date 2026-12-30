@@ -58,12 +58,13 @@ pub(super) fn extract<R: Read + Seek>(zip: &mut zip::ZipArchive<R>, root: &Path)
         let mut entry = zip.by_index(index).map_err(io::Error::other)?;
         let is_link = entry.is_symlink();
         let directory = entry.is_dir();
-        let name = entry.name().strip_suffix('/').unwrap_or(entry.name());
+        let full = entry.name().map_err(|_| unsafe_archive())?.into_owned();
+        let name = full.strip_suffix('/').unwrap_or(&full);
         if name.contains(['\\', '\0'])
             || name
                 .split('/')
                 .any(|part| part.is_empty() || part == "." || part == "..")
-            || (entry.name().ends_with('/') != directory)
+            || (full.ends_with('/') != directory)
             || entry.enclosed_name().as_deref() != Some(Path::new(name))
             || !Path::new(name).starts_with("Netcatty.app")
             || (name == "Netcatty.app" && !directory)

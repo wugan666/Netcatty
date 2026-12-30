@@ -163,7 +163,6 @@ async fn handshake_mosh_via_interactive_pty(
 
     let (mut ch_read, ch_write) = channel.split();
     let mut session = crate::mosh_handshake::HandshakeResponder::default();
-    let saved_password = cfg.ssh.as_ref().and_then(|s| s.password.as_deref());
     let launch_line = format!("{command}\r");
     let mut command_sent = false;
     let mut collected = String::new();
@@ -194,7 +193,9 @@ async fn handshake_mosh_via_interactive_pty(
                 if handoff.phase() == "mosh-client" {
                     break parse_grant(&collected);
                 }
-                match session.push(&text, saved_password, None) {
+                // The login is already complete. Text that looks like a password prompt here
+                // can come from anything the server starts, so only the user answers it.
+                match session.push(&text, None, None) {
                     crate::mosh_handshake::HandshakeReply::Answered(reply) => {
                         let _ = ch_write.data(reply.as_bytes()).await;
                     }

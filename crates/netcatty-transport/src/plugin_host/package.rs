@@ -441,7 +441,8 @@ pub(super) fn unpack(
     let mut total = 0;
     for i in 0..zip.len() {
         let file = zip.by_index(i).map_err(invalid)?;
-        let name = file.name().trim_end_matches('/');
+        let name = file.name().map_err(invalid)?.into_owned();
+        let name = name.trim_end_matches('/');
         if !safe_name(name)
             || !seen.insert(name.to_lowercase())
             || file.enclosed_name().is_none()

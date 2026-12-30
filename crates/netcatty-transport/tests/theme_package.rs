@@ -43,7 +43,8 @@ fn rewrite_forest(path: &std::path::Path, version: &str, background: &str) {
         let mut f = original.by_index(index).unwrap();
         let mut contents = String::new();
         f.read_to_string(&mut contents).unwrap();
-        let contents = match f.name() {
+        let name = f.name().unwrap().into_owned();
+        let contents = match name.as_str() {
             "netcatty.plugin.json" => contents.replace(
                 "\"version\": \"0.1.0\"",
                 &format!("\"version\": \"{version}\""),
@@ -52,7 +53,7 @@ fn rewrite_forest(path: &std::path::Path, version: &str, background: &str) {
             _ => contents,
         };
         output
-            .start_file(f.name(), zip::write::SimpleFileOptions::default())
+            .start_file(name, zip::write::SimpleFileOptions::default())
             .unwrap();
         output.write_all(contents.as_bytes()).unwrap();
     }

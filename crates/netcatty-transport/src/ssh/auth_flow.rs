@@ -732,18 +732,19 @@ pub(super) async fn try_auth_key_material(
         None
     };
 
+    let key_with_hash = PrivateKeyWithHashAlg::new(Arc::new(key), hash_alg);
+
     // OpenSSH certificate auth when a certificate is attached
     if let Some(ref cert_text) = key_mat.certificate_openssh {
         let cert = ssh_key::Certificate::from_openssh(cert_text)
             .map_err(|e| TransportError::Auth(format!("invalid OpenSSH certificate: {e}")))?;
         let res = handle
-            .authenticate_openssh_cert(username.to_string(), Arc::new(key), cert)
+            .authenticate_openssh_cert(username.to_string(), key_with_hash, cert)
             .await
             .map_err(|e| TransportError::Auth(e.to_string()))?;
         return Ok(factor.observe(&res));
     }
 
-    let key_with_hash = PrivateKeyWithHashAlg::new(Arc::new(key), hash_alg);
     let res = handle
         .authenticate_publickey(username.to_string(), key_with_hash)
         .await
