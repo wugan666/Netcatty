@@ -103,6 +103,65 @@ fn a_reconnected_shell_starts_at_the_size_on_screen() {
     app.quit();
 }
 
+/// A shell that believes in another width moves up too far when it replaces a
+/// wrapped history line, and so erases the output above the prompt.
+#[::core::prelude::v1::test]
+fn browsing_long_history_keeps_the_screen_intact_after_a_reconnect() {
+    let root = tempfile::tempdir().unwrap();
+    let history = root.path().join("history");
+    let commands: Vec<String> = [3, 25, 1, 18, 2, 30, 4].iter().enumerate()
+        .map(|(i, words)| format!("echo entry{i} {}end{i}", "abcdefghi ".repeat(*words))).collect();
+    std::fs::write(&history, commands.join("\n") + "\n").unwrap();
+    let rc = root.path().join("rc");
+    std::fs::write(&rc, format!(
+        "HISTFILE='{}'\nHISTCONTROL=\nPS1='root@host:~# '\nfor i in 1 2 3 4 5 6 7 8; do echo \"above-$i\"; done\n",
+        history.display())).unwrap();
+    let (app, shell, mut ui) = window(root.path());
+    let terminal = ui.update(|w, cx| shell.update(cx, |s, cx| {
+        netcatty_terminal::view::DisconnectedNoticeMode::publish("dialog", cx);
+        s.start_local_tab(Some(netcatty_transport::LocalShellInfo {
+            id: "bash".into(), name: "bash".into(), path: "/bin/bash".into(),
+            args: vec!["--noprofile".into(), "--rcfile".into(), rc.display().to_string(), "-i".into()],
+            is_default: false,
+        }), cx);
+        w.refresh();
+        let id = s.workspace_controller.focused_session_id(&s.active_tab_id, cx).unwrap();
+        s.workspace_controller.sessions.get_session(&id).unwrap()
+    }));
+    for reconnected in [false, true] {
+        if reconnected {
+            send(&terminal, &mut ui, "\u{3}");
+            wait(&mut ui, "empty prompt", |ui| screen(&terminal, ui).trim_end().ends_with("root@host:~#"));
+            // The next shell has to read the same history.
+            send(&terminal, &mut ui, "unset HISTFILE; clear; exit 3\r");
+            wait(&mut ui, "shell ended", |ui| ui.read(|cx| terminal.read(cx).status == SessionStatus::Disconnected));
+            ui.update(|_, cx| shell.update(cx, |s, cx| {
+                let id = terminal.read(cx).session_id.clone();
+                assert!(s.reconnect_terminal_session(&id, cx));
+            }));
+        }
+        wait(&mut ui, "prompt", |ui| ui.read(|cx| terminal.read(cx).status == SessionStatus::Connected)
+            && screen(&terminal, ui).trim_end().ends_with("root@host:~#")
+            && screen(&terminal, ui).contains("above-8"));
+        assert_ne!(size(&terminal, &mut ui).0, 80);
+        let flat = |ui: &mut VisualTestContext| screen(&terminal, ui).replace(['\n', '\r'], "");
+        for (i, command) in commands.iter().enumerate().rev() {
+            send(&terminal, &mut ui, "\u{1b}[A");
+            let deadline = std::time::Instant::now() + Duration::from_secs(5);
+            while !flat(&mut ui).trim_end().ends_with(&format!("end{i}")) && std::time::Instant::now() < deadline {
+                ui.run_until_parked();
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            let text = flat(&mut ui);
+            assert!(text.contains(&format!("root@host:~# {command}")), "entry {i}, reconnected {reconnected}: {text}");
+            for line in 1..=8 {
+                assert!(text.contains(&format!("above-{line}")), "entry {i} erased above-{line}: {text}");
+            }
+        }
+    }
+    app.quit();
+}
+
 /// Needs the test-lab SSH host on 127.0.0.1:22222 with its `demo-session`.
 #[::core::prelude::v1::test]
 #[ignore = "requires isolated SSH server"]

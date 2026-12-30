@@ -308,6 +308,9 @@ fn side_library_context_runs_edits_copies_and_confirms_deletion_on_live_shells()
     let lines = receipts.lines().collect::<Vec<_>>();
     assert_eq!(lines.len(), 4, "{receipts}");
     assert_ne!(lines[0].strip_prefix("private-").unwrap(), lines[1].strip_prefix("peer-").unwrap());
+    // The notice about the skipped sensitive pane lies over the dialog's Save button.
+    ui.cx.background_executor.advance_clock(Duration::from_secs(10));
+    ui.run_until_parked();
     right(&mut ui, "script-row-library-command");
     click(&mut ui, "sp-edit-row");
     ui.update(|w, cx| {

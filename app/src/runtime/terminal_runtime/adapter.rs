@@ -18,7 +18,7 @@ pub struct LiveTerminalAdapter {
     pub(super) compose_source: Arc<compose_context::SessionContextSource>,
     pub(super) write_tx: async_channel::Sender<AdapterCommand>,
     pub(super) closed: Arc<AtomicBool>,
-    pub(super) last_dims: Mutex<(u16, u16)>,
+    pub(super) last_dims: Arc<Mutex<(u16, u16)>>,
     pub(super) serial_input: Option<SerialInput>,
     pub(super) telnet_local_echo: Option<Arc<AtomicBool>>,
     pub(super) input_write_policy: InputWritePolicy,
@@ -169,7 +169,7 @@ impl LiveTerminalAdapter {
             script_recording_paused: AtomicBool::new(false),
             write_tx,
             closed,
-            last_dims: Mutex::new((80, 24)),
+            last_dims: Arc::new(Mutex::new((80, 24))),
             session_id,
             on_input_bytes,
         })
@@ -319,10 +319,21 @@ impl LiveTerminalAdapter {
             }
             *current = Some(Arc::clone(&next));
         }
-        let (cols, rows) = *self.last_dims.lock();
-        let handle = self.tokio.clone();
-        handle.spawn(async move {
-            let _ = next.resize(cols, rows).await;
+        self.sync_size(next);
+    }
+
+    /// Tell the transport the size on screen. A size queued meanwhile can reach
+    /// it first, so repeat until the last size sent is the current one: a shell
+    /// with another width draws long history lines over the screen.
+    fn sync_size(&self, transport: Arc<dyn TerminalTransport>) {
+        let current = Arc::clone(&self.last_dims);
+        self.tokio.spawn(async move {
+            loop {
+                let sent = *current.lock();
+                if transport.resize(sent.0, sent.1).await.is_err() || *current.lock() == sent {
+                    break;
+                }
+            }
         });
     }
 
@@ -595,9 +606,12 @@ impl TerminalByteSink for LiveTerminalAdapter {
         if self.closed.load(Ordering::Acquire) {
             return;
         }
-        let _ = self
-            .write_tx
-            .try_send(AdapterCommand::Resize { cols, rows });
+        if self.write_tx.try_send(AdapterCommand::Resize { cols, rows }).is_err() {
+            let transport = self.transport.read().clone();
+            if let Some(transport) = transport {
+                self.sync_size(transport);
+            }
+        }
     }
 
     fn close(&self) {
@@ -619,3 +633,7 @@ impl TerminalByteSink for LiveTerminalAdapter {
 #[cfg(test)]
 #[path = "adapter_mouse_tests.rs"]
 mod adapter_mouse_tests;
+
+#[cfg(test)]
+#[path = "adapter_size_tests.rs"]
+mod adapter_size_tests;
