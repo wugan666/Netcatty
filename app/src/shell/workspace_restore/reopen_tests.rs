@@ -265,9 +265,12 @@ fn ssh_tabs_of_the_shared_profile_connect_after_a_restart() {
             ui.update(|w, cx| shell.update(cx, |s, cx| {
                 assert!(s.vault_runtime.as_ref().unwrap().shares_desktop());
                 s.handle_vault_action(VaultAction::ActivateHost("h".into()), w, cx);
-                let id = s.workspace_controller.focused_session_id(&s.active_tab_id, cx).unwrap();
-                let run = SessionCommand::tmux(SessionTmuxTarget { session: "netcatty".into(), window: None });
-                assert!(s.open_session_command_tab(&id, run, w, cx));
+                // Nothing listens there, so mark the second tab instead of entering tmux.
+                s.handle_vault_action(VaultAction::ActivateHost("h".into()), w, cx);
+            }));
+            let second = ui.read(|cx| session(&shell, &shell.read(cx).active_tab_id, cx).unwrap());
+            ui.update(|_, cx| second.update(cx, |t, _| {
+                t.tmux_target = Some(SessionTmuxTarget { session: "netcatty".into(), window: None });
             }));
             ui.run_until_parked();
             ui.update(|_, cx| shell.read(cx).persist_session_tabs(cx));
