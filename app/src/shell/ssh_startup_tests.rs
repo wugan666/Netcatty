@@ -611,7 +611,6 @@ fn native_ssh_startup_uses_real_pty_paste_boundaries_per_line_timers_and_cancell
             let records = &shell.read(cx).vault_runtime.as_ref().unwrap().snapshot().shell_history;
             records.iter().filter(|r| &r.session_id == sid).map(|r| r.command.clone()).collect::<Vec<_>>()
         });
-        wait(&mut ui, "first confirmed write enters command history", |ui| history(ui).iter().any(|c|c=="first"));
         if !line_delay {
             let expected = if bracketed && allow_brackets {
                 "\x1b[200~  first  \n\n \t\nsecond\n\x1b[201~\r"
@@ -639,12 +638,13 @@ fn native_ssh_startup_uses_real_pty_paste_boundaries_per_line_timers_and_cancell
             }
         }
         assert!(received.is_empty());
+        // "  first  " starts with a blank, so it is sent but stays out of history.
+        // "second" is recorded only once it was written.
         if stop {
-            assert_eq!(history(&mut ui), ["first"]);
+            assert!(history(&mut ui).is_empty());
         } else {
-            wait(&mut ui, "confirmed startup instructions recorded separately", |ui| {
-                let rows = history(ui);
-                rows.len() == 2 && rows.iter().any(|c| c == "second")
+            wait(&mut ui, "confirmed startup instruction recorded without the private one", |ui| {
+                history(ui) == ["second"]
             });
         }
         ui.update(|_, cx| shell.update(cx, |s, cx| s.close_tab(&s.active_tab_id.clone(), cx)));
