@@ -192,6 +192,7 @@ impl Default for SettingsState {
             sftp_associations: Vec::new(),
             sftp_assoc_error: None,
             sftp_assoc_adding: false,
+            sftp_editor_open: false,
             sftp_assoc_picking: false,
 
             // Official AI defaults (`useAISettingsState.ts`, `infrastructure/ai/types.ts`)
@@ -360,6 +361,7 @@ impl Default for SettingsState {
             auto_launch_enabled: false,
             auto_launch_supported: false,
             network_proxy_mode: "Use system proxy",
+            proxy_editor_open: false,
             network_proxy_url: String::new(),
             network_proxy_bypass: DEFAULT_HTTP_NETWORK_PROXY_BYPASS.to_string(),
             app_lock_enabled: false,

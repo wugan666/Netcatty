@@ -175,6 +175,11 @@ impl SettingsRuntime {
         Some((meta.modified().ok()?, meta.len()))
     }
 
+    pub(crate) fn settings_modified_at(root: &Path) -> Option<std::time::SystemTime> {
+        netcatty_domain::FileVaultStore::desktop_settings_modified(root)
+            .or_else(|| fs::metadata(root.join(SETTINGS_FILE_NAME)).ok()?.modified().ok())
+    }
+
     pub(crate) fn message_cap_in_dir(dir: &Path) -> Option<usize> {
         Self::open_in_dir(dir.to_owned()).map_or(Some(200), |settings| settings.local_message_cap())
     }

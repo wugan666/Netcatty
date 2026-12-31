@@ -144,6 +144,7 @@ impl EditScope {
 }
 
 pub(super) struct Desktop {
+    agent_probes: Mutex<BTreeMap<String, chat::AgentProbe>>,
     db: Arc<Db>,
     root: PathBuf,
     fields: Fields,
@@ -159,6 +160,11 @@ pub(super) struct Desktop {
     incomplete_outside_hosts: std::sync::atomic::AtomicBool,
 }
 impl seed::Reader for Desktop {
+    fn verified_version(&self, row: &Value) -> Option<String> {
+        let probes = self.agent_probes.lock().ok()?;
+        probes.get(row["id"].as_str()?)?.version_for(row)
+    }
+
     fn malformed(&self) {
         self.incomplete_outside_hosts.store(true, std::sync::atomic::Ordering::Release);
         self.incomplete.store(true, std::sync::atomic::Ordering::Release);
@@ -264,6 +270,7 @@ impl Desktop {
         view["ai"] = ai;
         browser::load_installed(&root, &mut view);
         let data = Self {
+            agent_probes: Mutex::default(),
             db,
             root,
             fields,
