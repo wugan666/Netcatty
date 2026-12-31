@@ -54,6 +54,7 @@ pub(crate) fn failure(message: &str, m: Messages) -> String {
         "cloudSync.task.changed",
         "cloudSync.task.unverifiedDrive",
         "cloudSync.webdav.validation.conditionalPut",
+        "cloudSync.webdav.restoreHttps",
         "cloudSync.webdav.targetAppeared",
         "cloudSync.task.connectionChanged",
         "cloudSync.provider.vaultUnavailable",
@@ -78,6 +79,9 @@ pub(crate) fn failure(message: &str, m: Messages) -> String {
             "cloudSync.task.unencrypted"
         }
         _ if has(&["older copy than this device"]) => "cloudSync.task.olderCopy",
+        _ if message.strip_prefix("sync blocked: ")
+            == Some(netcatty_domain::storage::DesktopSync::WEBDAV_HTTP_RESTORE) =>
+            "cloudSync.webdav.restoreHttps",
         Some(409 | 412) => "cloudSync.task.changed",
         Some(401) => "cloudSync.task.credentials",
         Some(403) => "cloudSync.task.forbidden",

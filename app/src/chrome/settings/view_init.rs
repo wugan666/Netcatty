@@ -131,14 +131,6 @@ impl SettingsWindowView {
 
         subscriptions.push(crate::theme::AppearanceStore::observe_window_opacity(&appearance, window, cx));
 
-        subscriptions.push(cx.observe_in(
-            &appearance,
-            window,
-            |this, appearance, _, cx| {
-                this.theme_pack_picker.drop_stale_preview(appearance.read(cx));
-            },
-        ));
-
         if !cx.has_global::<NavigationBindings>() {
             cx.bind_keys(["tab", "shift-tab"].map(|key|
                 KeyBinding::new(key, NoAction, Some("SettingsNavigation"))
@@ -171,11 +163,14 @@ impl SettingsWindowView {
             .map(crate::runtime::cloud_connections::list)
             .unwrap_or_default();
         #[cfg(test)]
-        if !saved_cloud_connections.is_empty() {
-            sync_overview::restore(&mut state, settings_runtime.as_ref(), vault_runtime.as_ref());
+        if let Some(vault) = vault_runtime.as_ref().filter(|_| !saved_cloud_connections.is_empty()) {
+            let mut restored = SettingsState::default();
+            sync_overview::restore(&mut restored, &saved_cloud_connections, vault);
+            sync_overview::merge_restored(&mut state, restored.sync_providers,
+                &saved_cloud_connections, &saved_cloud_connections);
         }
         #[cfg(not(test))]
-        let pending_sync_restore: Option<(PathBuf, VaultRuntime)> =
+        let pending_sync_restore =
             if !saved_cloud_connections.is_empty() {
                 for (id, connection) in &saved_cloud_connections {
                     if netcatty_domain::models::is_plugin_cloud_provider_id(id)
@@ -359,7 +354,7 @@ impl SettingsWindowView {
             update_badge_timer: None,
             credential_check: false,
             credential_availability: None,
-            theme_pack_picker: Default::default(),
+            theme_pack_error: None,
             theme_transition: Default::default(),
             displayed_palette:None,
             recording_storage:Default::default(),
@@ -493,33 +488,15 @@ impl SettingsWindowView {
         if let Some((settings_root, bg_vault)) = pending_sync_restore {
             let restore_bg = cx.background_executor().spawn(async move {
                 let mut restored = SettingsState::default();
-                if let Ok(bg_settings) = SettingsRuntime::open_in_dir(settings_root) {
-                    sync_overview::restore(&mut restored, Some(&bg_settings), Some(&bg_vault));
-                }
-                restored.sync_providers
+                sync_overview::restore(&mut restored, &saved_cloud_connections, &bg_vault);
+                (restored.sync_providers, saved_cloud_connections)
             });
             let restore_ui = cx.spawn(async move |this, cx| {
-                let providers = restore_bg.await;
+                let (providers, read) = restore_bg.await;
                 let _ = this.update(cx, |view, cx| {
-                    for restored in providers {
-                        if let Some(existing) = view
-                            .state
-                            .sync_providers
-                            .iter_mut()
-                            .find(|p| p.id == restored.id)
-                        {
-                            if !existing.connected && !existing.busy && existing.last_error.is_none()
-                            {
-                                existing.creds = restored.creds;
-                                existing.account = restored.account;
-                                existing.connected = restored.connected;
-                                existing.missing_slot = restored.missing_slot;
-                                existing.last_error = restored.last_error;
-                            }
-                        } else if restored.connected || restored.last_error.is_some() {
-                            view.state.sync_providers.push(restored);
-                        }
-                    }
+                    let Some(settings) = view.settings_runtime.as_ref().filter(|s| s.root_dir() == settings_root) else { return };
+                    let current = crate::runtime::cloud_connections::list(settings);
+                    sync_overview::merge_restored(&mut view.state, providers, &read, &current);
                     view.publish_sync_overview(cx);
                     cx.notify();
                 });
@@ -551,8 +528,7 @@ impl SettingsWindowView {
     }
 
     pub(super) fn target_tokens(&self,cx:&App)->NetcattyTokens{
-        let store=self.appearance.read(cx);
-        self.theme_pack_picker.preview(store).and_then(|r|store.plugin_pack_tokens(Some(r))).unwrap_or_else(||store.tokens())
+        self.appearance.read(cx).tokens()
     }
 
     pub(super) fn select_trigger(&self, id: &str, cx: &App) -> FocusHandle {
